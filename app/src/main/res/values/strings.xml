@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">VeilGuard</string>
+    <string name="xposed_description">Per-user application lock and launcher privacy rules</string>
+    <string-array name="xposed_scope">
+        <item>system</item>
+        <item>android</item>
+    </string-array>
+    <string name="device_admin_description">Helps prevent accidental removal of VeilGuard. Authenticated removal remains available.</string>
+</resources>
