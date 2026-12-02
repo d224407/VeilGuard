@@ -96,7 +96,7 @@ class PinSetupActivity : Activity() {
         hint = hintText
         inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
         textSize = 16f
-        singleLine = true
+        setSingleLine(true)
         setPadding(dp(14), 0, dp(14), 0)
         background = android.graphics.drawable.GradientDrawable().apply {
             setColor(android.graphics.Color.WHITE)

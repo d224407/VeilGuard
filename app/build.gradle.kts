@@ -39,9 +39,6 @@ android {
                 "proguard-rules.pro"
             )
         }
-        debug {
-            versionNameSuffix = "-debug"
-        }
     }
 
     compileOptions {
@@ -52,14 +49,9 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
-
-    testOptions {
-        unitTests.isReturnDefaultValues = true
-    }
 }
 
 dependencies {
     // The Xposed API is supplied by the runtime. Never package it into this APK.
     compileOnly("de.robv.android.xposed:api:82")
-    testImplementation("junit:junit:4.13.2")
 }

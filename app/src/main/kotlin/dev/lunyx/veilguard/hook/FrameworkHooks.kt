@@ -31,6 +31,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * framework entry points exist, and each optional path is isolated from the others.
  */
 object FrameworkHooks {
+    // UserHandle.getUserId/getAppId are hidden APIs; PER_USER_RANGE is 100000
+    private fun userIdOf(uid: Int) = uid / 100000
+    private fun appIdOf(uid: Int) = uid % 100000
+
     private const val TAG = "[VeilGuard]"
     private const val MODULE_PACKAGE = "dev.lunyx.veilguard"
     private const val CONFIG_PATH = "/data/system/veilguard/config.json"
@@ -419,7 +423,7 @@ object FrameworkHooks {
                                 ?: runCatching { XposedHelpers.getObjectField(entry, "mPackageName") as? String }.getOrNull()
                             val uid = runCatching { XposedHelpers.callMethod(entry, "getUid") as? Int }.getOrNull()
                                 ?: runCatching { XposedHelpers.getIntField(entry, "mUid") }.getOrNull()
-                            pkg != null && uid != null && config.hiddenRules.contains(AppRule(android.os.UserHandle.getUserId(uid), pkg))
+                            pkg != null && uid != null && config.hiddenRules.contains(AppRule(userIdOf(uid), pkg))
                         }
                     }.onFailure { log("AppOps visibility filter error: ${it.message}") }
                 }
@@ -565,12 +569,12 @@ object FrameworkHooks {
 
     /** A shared UID is hidden only if every package mapped to it is hidden for that user. */
     private fun isHiddenUid(uid: Int, hidden: Set<AppRule>): Boolean {
-        if (uid <= 0 || UserHandle.getAppId(uid) < 10_000) return false
+        if (uid <= 0 || appIdOf(uid) < 10_000) return false
         val context = systemContext ?: return false
         val packages = runCatching { context.packageManager.getPackagesForUid(uid)?.toList().orEmpty() }
             .getOrDefault(emptyList())
         if (packages.isEmpty()) return false
-        val userId = UserHandle.getUserId(uid)
+        val userId = userIdOf(uid)
         return packages.all { packageName -> hidden.contains(AppRule(userId, packageName)) }
     }
 
@@ -671,7 +675,7 @@ object FrameworkHooks {
                             ?: XposedHelpers.getObjectField(param.thisObject, "sbn")
                         val pkg = runCatching { XposedHelpers.callMethod(sbn, "getPackageName") as? String }.getOrNull() ?: return
                         val uid = runCatching { XposedHelpers.callMethod(sbn, "getUid") as? Int }.getOrNull() ?: return
-                        val userId = android.os.UserHandle.getUserId(uid)
+                        val userId = userIdOf(uid)
                         if (config.silentNotificationRules.contains(AppRule(userId, pkg))) param.result = null
                     }.onFailure { log("notification record silence hook error: ${it.message}") }
                 }

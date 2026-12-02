@@ -6,7 +6,7 @@ import android.content.Intent
 
 class DialRecoveryReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action !in setOf(ACTION_SECRET_CODE, ACTION_SECRET_CODE_MODERN)) return
+        if (intent == null || intent.action !in setOf(ACTION_SECRET_CODE, ACTION_SECRET_CODE_MODERN)) return
         val host = intent.data?.host
         if (host != RECOVERY_CODE) return
         val launch = Intent(context, LockActivity::class.java).apply {

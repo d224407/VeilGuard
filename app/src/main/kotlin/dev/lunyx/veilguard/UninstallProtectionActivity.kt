@@ -35,7 +35,7 @@ class UninstallProtectionActivity : Activity() {
         pin = EditText(this).apply {
             hint = "VeilGuard PIN"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            singleLine = true; setPadding(dp(14), 0, dp(14), 0)
+            setSingleLine(true); setPadding(dp(14), 0, dp(14), 0)
             background = android.graphics.drawable.GradientDrawable().apply { setColor(-1); cornerRadius = dp(12).toFloat(); setStroke(dp(1), 0xFFE2E5EE.toInt()) }
         }
         page.addView(pin, LinearLayout.LayoutParams(-1, dp(52)))

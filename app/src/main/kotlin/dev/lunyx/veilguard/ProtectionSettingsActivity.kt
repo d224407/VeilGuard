@@ -60,14 +60,14 @@ class ProtectionSettingsActivity : Activity() {
         page.addView(label("Use diagnostics after authenticating with each desired finger to read its ID. Enter one or two IDs below. Leave both at 0 to accept any device biometric.", 12, 0xFF777F94.toInt()).apply { setPadding(0, 0, 0, dp(8)) })
         val fingerprintIdFields = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val fingerprintIdOne = EditText(this).apply {
-            hint = "Fingerprint ID 1"; textSize = 14f; singleLine = true
+            hint = "Fingerprint ID 1"; textSize = 14f; setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setText(if (config.allowedFingerprintId1 == 0) "" else config.allowedFingerprintId1.toString())
             setPadding(dp(12), 0, dp(12), 0)
             background = android.graphics.drawable.GradientDrawable().apply { setColor(-1); cornerRadius = dp(10).toFloat(); setStroke(dp(1), 0xFFE2E5EE.toInt()) }
         }
         val fingerprintIdTwo = EditText(this).apply {
-            hint = "Fingerprint ID 2"; textSize = 14f; singleLine = true
+            hint = "Fingerprint ID 2"; textSize = 14f; setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setText(if (config.allowedFingerprintId2 == 0) "" else config.allowedFingerprintId2.toString())
             setPadding(dp(12), 0, dp(12), 0)

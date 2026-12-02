@@ -135,7 +135,7 @@ class MainActivity : Activity() {
         searchInput = EditText(this).apply {
             hint = "Search by app or package"
             textSize = 14f
-            singleLine = true
+            setSingleLine(true)
             setPadding(dp(14), 0, dp(14), 0)
             background = rounded(Color.WHITE, dp(12), Color.rgb(225, 228, 237))
         }
