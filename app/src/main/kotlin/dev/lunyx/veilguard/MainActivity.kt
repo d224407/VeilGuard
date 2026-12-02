@@ -223,6 +223,7 @@ class MainActivity : Activity() {
                 }.getOrDefault(emptyList())
             }
             packageNames = found.filterNot { it == packageName }
+                .filter { runCatching { AppRule(userId, it) }.isSuccess }
             runOnUiThread { renderApps() }
         }
     }
