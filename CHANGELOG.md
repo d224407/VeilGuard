@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Interface rewritten in Jetpack Compose with Material 3 Expressive (dynamic color, expressive motion, loading indicators).
+- App list is loaded once; rule changes no longer rebuild the list or re-run root commands, and configuration is shared through a single store.
+- User apps only by default; new "Show system apps" switch.
+- New option "Lock immediately when leaving an app".
+- Pattern unlock is submitted as soon as the pattern is drawn.
+- Build: Compose compiler plugin, Compose BOM 2025.09.00 and Material 3 1.4.0 (1.5.x requires AGP 9 and compileSdk 37).
+
 ## 0.3.1
 
 - Manager screens now require authentication (5-minute session); new toggle "Require authentication to open VeilGuard".

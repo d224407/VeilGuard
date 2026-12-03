@@ -82,6 +82,24 @@ object RootShell {
             .toList()
     }
 
+    /** All packages of the profile plus the subset that is not part of the system image (pm -3). */
+    fun listPackagesWithKind(userId: Int): Pair<List<String>, Set<String>> {
+        if (userId < 0) return emptyList<String>() to emptySet()
+        val result = execute("pm list packages --user $userId; echo '#THIRD'; pm list packages -3 --user $userId")
+        if (!result.ok) return emptyList<String>() to emptySet()
+        val all = linkedSetOf<String>()
+        val third = linkedSetOf<String>()
+        var inThird = false
+        result.output.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            if (line == "#THIRD") { inThird = true; return@forEach }
+            val name = line.removePrefix("package:")
+            if (!packageNamePattern.matches(name)) return@forEach
+            if (inThird) third += name else all += name
+        }
+        return all.sorted() to third
+    }
+
     fun freeze(userId: Int, packageName: String): Result {
         validateTarget(userId, packageName)
         if (packageName in criticalPackages || packageName in activeSystemPackages(userId)) {

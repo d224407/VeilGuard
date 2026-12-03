@@ -54,7 +54,8 @@ data class GuardConfig(
     val preventUninstall: Boolean = false,
     val uninstallAllowUntil: Long = 0L,
     val selfHidden: Boolean = false,
-    val managerLock: Boolean = true
+    val managerLock: Boolean = true,
+    val relockOnExit: Boolean = false
 ) {
     val hasPin: Boolean get() = pinSalt.isNotBlank() && pinHash.isNotBlank()
     val hasPattern: Boolean get() = patternSalt.isNotBlank() && patternHash.isNotBlank()
@@ -106,6 +107,7 @@ object GuardConfigCodec {
             .put("uninstall_allow_until", config.uninstallAllowUntil)
             .put("self_hidden", config.selfHidden)
             .put("manager_lock", config.managerLock)
+            .put("relock_on_exit", config.relockOnExit)
         return root.toString()
     }
 
@@ -138,7 +140,8 @@ object GuardConfigCodec {
             preventUninstall = root.optBoolean("prevent_uninstall", false),
             uninstallAllowUntil = root.optLong("uninstall_allow_until", 0L),
             selfHidden = root.optBoolean("self_hidden", false),
-            managerLock = root.optBoolean("manager_lock", true)
+            managerLock = root.optBoolean("manager_lock", true),
+            relockOnExit = root.optBoolean("relock_on_exit", false)
         )
     }
 

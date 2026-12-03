@@ -1,58 +1,60 @@
 package dev.lunyx.veilguard
 
 import android.content.Intent
-import android.view.View
-import dev.lunyx.veilguard.core.ConfigRepository
-import java.util.concurrent.Executors
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.lifecycleScope
+import dev.lunyx.veilguard.core.ConfigStore
+import dev.lunyx.veilguard.ui.VeilGuardTheme
+import kotlinx.coroutines.launch
 
-/** Manager screens: content stays hidden until the manager session is authenticated. */
-abstract class GatedActivity : BaseActivity() {
-    private val gateExecutor = Executors.newSingleThreadExecutor()
-    @Volatile private var gateBusy = false
+/** Manager screens: content is composed only after the manager session is authenticated. */
+abstract class GatedActivity : ComponentActivity() {
+    private var unlocked by mutableStateOf(false)
+    private var gateBusy = false
 
-    override fun onResume() {
-        super.onResume()
-        if (ManagerAuth.isUnlocked()) {
-            content().visibility = View.VISIBLE
-            return
-        }
-        if (gateBusy) return
-        gateBusy = true
-        content().visibility = View.INVISIBLE
-        gateExecutor.execute {
-            val config = ConfigRepository(applicationContext).load()
-            runOnUiThread {
-                gateBusy = false
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                if (!config.hasPin || !config.managerLock) {
-                    content().visibility = View.VISIBLE
-                    return@runOnUiThread
-                }
-                gateBusy = true
-                @Suppress("DEPRECATION")
-                startActivityForResult(
-                    Intent(this, LockActivity::class.java).putExtra(LockActivity.EXTRA_MANAGER, true),
-                    REQUEST_GATE
-                )
+    private val gateLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        gateBusy = false
+        if (result.resultCode == RESULT_OK && ManagerAuth.isUnlocked()) unlocked = true else finish()
+    }
+
+    protected fun setGatedContent(content: @Composable () -> Unit) {
+        enableEdgeToEdge()
+        ConfigStore.attach(this)
+        setContent {
+            VeilGuardTheme {
+                Surface(Modifier.fillMaxSize()) { if (unlocked) content() }
             }
         }
     }
 
-    @Deprecated("Result API kept for framework Activity")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_GATE) return
-        gateBusy = false
-        if (resultCode == RESULT_OK && ManagerAuth.isUnlocked()) content().visibility = View.VISIBLE
-        else finish()
+    override fun onResume() {
+        super.onResume()
+        if (isFinishing) return
+        if (ManagerAuth.isUnlocked()) {
+            unlocked = true
+            return
+        }
+        unlocked = false
+        if (gateBusy) return
+        gateBusy = true
+        lifecycleScope.launch {
+            val config = ConfigStore.reload()
+            if (!config.hasPin || !config.managerLock) {
+                gateBusy = false
+                unlocked = true
+            } else {
+                gateLauncher.launch(Intent(this@GatedActivity, LockActivity::class.java).putExtra(LockActivity.EXTRA_MANAGER, true))
+            }
+        }
     }
-
-    override fun onDestroy() {
-        gateExecutor.shutdownNow()
-        super.onDestroy()
-    }
-
-    private fun content(): View = findViewById<View>(android.R.id.content) as View
-
-    private companion object { const val REQUEST_GATE = 7101 }
 }

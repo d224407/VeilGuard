@@ -1,121 +1,111 @@
 package dev.lunyx.veilguard
 
 import android.os.Bundle
-import android.view.Gravity
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
-import dev.lunyx.veilguard.core.ConfigRepository
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import dev.lunyx.veilguard.core.ConfigStore
 import dev.lunyx.veilguard.core.PatternHasher
 import dev.lunyx.veilguard.core.PinHasher
-import java.util.concurrent.Executors
+import dev.lunyx.veilguard.ui.Hint
+import dev.lunyx.veilguard.ui.PatternPad
+import dev.lunyx.veilguard.ui.PinField
+import dev.lunyx.veilguard.ui.ScreenScaffold
+import dev.lunyx.veilguard.ui.setVeilContent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-class PatternSetupActivity : BaseActivity() {
-    private val executor = Executors.newSingleThreadExecutor()
-    private lateinit var currentPin: EditText
-    private lateinit var firstPattern: PatternView
-    private lateinit var secondPattern: PatternView
-    private lateinit var status: TextView
-    private lateinit var repository: ConfigRepository
-    private var first: List<Int>? = null
-
+class PatternSetupActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        repository = ConfigRepository(this)
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(22), dp(24), dp(22), dp(24))
-            setBackgroundColor(0xFFF5F6FA.toInt())
-        }
-        page.addView(TextView(this).apply {
-            text = "Pattern unlock"
-            textSize = 27f
-            setTextColor(0xFF191D2C.toInt())
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        })
-        page.addView(TextView(this).apply {
-            text = "Verify your PIN, then draw the same pattern twice. At least four points are required. Your pattern is stored as a salted PBKDF2 hash. The PIN remains available as recovery authentication."
-            textSize = 14f
-            setTextColor(0xFF697087.toInt())
-            setPadding(0, dp(10), 0, dp(12))
-        })
-        currentPin = EditText(this).apply {
-            hint = "Current manager PIN"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            setSingleLine(true)
-            setPadding(dp(14), 0, dp(14), 0)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(-1); cornerRadius = dp(12).toFloat(); setStroke(dp(1), 0xFFE2E5EE.toInt())
-            }
-        }
-        page.addView(currentPin, LinearLayout.LayoutParams(-1, dp(52)))
-        status = TextView(this).apply { text = "Draw a new pattern"; textSize = 14f; setTextColor(0xFF5965D8.toInt()); setPadding(0, dp(14), 0, dp(4)) }
-        page.addView(status)
-        firstPattern = PatternView(this)
-        page.addView(firstPattern, LinearLayout.LayoutParams(-1, dp(230)))
-        page.addView(TextView(this).apply { text = "Confirm the same pattern"; textSize = 14f; setTextColor(0xFF5965D8.toInt()); setPadding(0, dp(8), 0, dp(4)) })
-        secondPattern = PatternView(this)
-        page.addView(secondPattern, LinearLayout.LayoutParams(-1, dp(230)))
-        firstPattern.onPatternComplete = { pattern ->
-            if (pattern.size < 4) status.text = "Use at least four points"
-            else { first = pattern; status.text = "Pattern recorded. Confirm it below."; secondPattern.clearPattern() }
-        }
-        secondPattern.onPatternComplete = { pattern ->
-            status.text = if (pattern == first) "Patterns match. Save to enable pattern unlock." else "Patterns do not match. Draw again."
-        }
-        page.addView(Button(this).apply {
-            text = "Save pattern"
-            setOnClickListener { save() }
-        }, LinearLayout.LayoutParams(-1, dp(52)))
-        page.addView(Button(this).apply {
-            text = "Remove pattern"
-            setOnClickListener { remove() }
-        }, LinearLayout.LayoutParams(-1, dp(48)))
-        setContentView(page)
+        setVeilContent { PatternSetupScreen(onClose = { finish() }) }
+    }
+}
+
+@Composable
+private fun PatternSetupScreen(onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pin by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf("Draw a new pattern") }
+    var first by remember { mutableStateOf<List<Int>?>(null) }
+    var second by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var secondReset by remember { mutableIntStateOf(0) }
+
+    fun finishWith(message: String, synced: Boolean) {
+        Toast.makeText(context, if (synced) message else "Saved locally; root sync failed.", Toast.LENGTH_LONG).show()
+        if (synced) onClose()
     }
 
-    private fun save() {
-        val savedPattern = first
-        val confirmed = secondPattern.pattern()
-        if (savedPattern == null || confirmed != savedPattern || savedPattern.size < 4) {
-            status.text = "Draw and confirm the same pattern first."
-            return
-        }
-        val pin = currentPin.text.toString()
-        executor.execute {
-            val current = repository.load()
-            if (!current.hasPin || !PinHasher.verify(pin, current.pinSalt, current.pinHash)) {
-                runOnUiThread { currentPin.error = "Current PIN is incorrect" }
-                return@execute
-            }
-            val (salt, hash) = PatternHasher.create(savedPattern)
-            val synced = repository.save(current.copy(patternSalt = salt, patternHash = hash))
-            runOnUiThread {
-                Toast.makeText(this, if (synced) "Pattern saved." else "Saved locally; root sync failed.", Toast.LENGTH_LONG).show()
-                if (synced) finish()
-            }
-        }
+    suspend fun pinValid(): Boolean {
+        val current = ConfigStore.reload()
+        val ok = current.hasPin && withContext(Dispatchers.Default) { PinHasher.verify(pin, current.pinSalt, current.pinHash) }
+        if (!ok) pinError = "Current PIN is incorrect"
+        return ok
     }
 
-    private fun remove() {
-        val pin = currentPin.text.toString()
-        executor.execute {
-            val current = repository.load()
-            if (!current.hasPin || !PinHasher.verify(pin, current.pinSalt, current.pinHash)) {
-                runOnUiThread { currentPin.error = "Current PIN is incorrect" }
-                return@execute
+    ScreenScaffold("Pattern unlock", onBack = onClose) {
+        Hint("Verify your PIN, then draw the same pattern twice. At least four points are required. The pattern is stored as a salted PBKDF2 hash. The PIN remains available as recovery authentication.")
+        PinField(pin, { pin = it; pinError = null }, "Current manager PIN", pinError)
+        Text(status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("New pattern", style = MaterialTheme.typography.labelLarge)
+            PatternPad(Modifier.fillMaxWidth()) { pattern ->
+                if (pattern.size < 4) status = "Use at least four points"
+                else {
+                    first = pattern
+                    second = emptyList()
+                    secondReset++
+                    status = "Pattern recorded. Confirm it below."
+                }
             }
-            val synced = repository.save(current.copy(patternSalt = "", patternHash = ""))
-            runOnUiThread {
-                Toast.makeText(this, if (synced) "Pattern removed." else "Saved locally; root sync failed.", Toast.LENGTH_LONG).show()
-                if (synced) finish()
+            Text("Confirm pattern", style = MaterialTheme.typography.labelLarge)
+            PatternPad(Modifier.fillMaxWidth(), resetKey = secondReset) { pattern ->
+                second = pattern
+                status = if (pattern == first) "Patterns match. Save to enable pattern unlock." else "Patterns do not match. Draw again."
             }
         }
+        Button(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val recorded = first
+                if (recorded == null || recorded.size < 4 || second != recorded) {
+                    status = "Draw and confirm the same pattern first."
+                    return@Button
+                }
+                scope.launch {
+                    if (!pinValid()) return@launch
+                    val (salt, hash) = withContext(Dispatchers.Default) { PatternHasher.create(recorded) }
+                    finishWith("Pattern saved.", ConfigStore.update { it.copy(patternSalt = salt, patternHash = hash) })
+                }
+            }
+        ) { Text("Save pattern") }
+        OutlinedButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                scope.launch {
+                    if (!pinValid()) return@launch
+                    finishWith("Pattern removed.", ConfigStore.update { it.copy(patternSalt = "", patternHash = "") })
+                }
+            }
+        ) { Text("Remove pattern") }
     }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-    override fun onDestroy() { executor.shutdownNow(); super.onDestroy() }
 }

@@ -88,6 +88,7 @@ object FrameworkHooks {
         hookRecents(classLoader)
         hookUninstallProtection(classLoader)
         hookRecentsRestore(classLoader)
+        hookRelockOnExit(classLoader)
     }
 
     private fun hookActivityStarts(classLoader: ClassLoader) {
@@ -797,6 +798,34 @@ object FrameworkHooks {
      * A task that still has a root activity is moved to front directly by
      * ActivityTaskSupervisor.startActivityFromRecents and never reaches ActivityStarter.
      */
+    /** Packages whose activities may come to front while a protected app is still logically in use. */
+    private val exitExemptPackages = setOf(
+        MODULE_PACKAGE, "android", "com.android.systemui", "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller", "com.android.intentresolver", "com.android.packageinstaller"
+    )
+
+    /** Drops unlock sessions of other apps as soon as a different app's activity is resumed. */
+    private fun hookRelockOnExit(classLoader: ClassLoader) {
+        val clazz = XposedHelpers.findClassIfExists("com.android.server.wm.ActivityTaskManagerService", classLoader)
+            ?: return
+        val name = listOf("setLastResumedActivityUncheckLocked", "setResumedActivityUncheckLocked")
+            .firstOrNull { hasMethod(clazz, it) } ?: return
+        XposedBridge.hookAllMethods(clazz, name, object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                runCatching {
+                    if (unlockedUntil.isEmpty() || !loadConfig().relockOnExit) return
+                    val record = param.args.firstOrNull() ?: return
+                    val pkg = XposedHelpers.getObjectField(record, "packageName") as? String ?: return
+                    if (pkg in exitExemptPackages) return
+                    val userId = XposedHelpers.getIntField(record, "mUserId")
+                    val resumedKey = AppRule(userId, pkg).storageKey
+                    unlockedUntil.keys.removeAll { it != resumedKey }
+                }
+            }
+        })
+        log("hooked ActivityTaskManagerService.$name")
+    }
+
     private fun hookRecentsRestore(classLoader: ClassLoader) {
         val clazz = XposedHelpers.findClassIfExists("com.android.server.wm.ActivityTaskSupervisor", classLoader)
             ?: return

@@ -1,109 +1,116 @@
 package dev.lunyx.veilguard
 
 import android.os.Bundle
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.os.Process
 import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import dev.lunyx.veilguard.core.AppRule
-import dev.lunyx.veilguard.core.ConfigRepository
+import dev.lunyx.veilguard.core.ConfigStore
 import dev.lunyx.veilguard.core.RootShell
-import java.util.concurrent.Executors
+import dev.lunyx.veilguard.ui.AppIconImage
+import dev.lunyx.veilguard.ui.Hint
+import dev.lunyx.veilguard.ui.ScreenScaffold
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class AppDrawerActivity : GatedActivity() {
-    private val executor = Executors.newSingleThreadExecutor()
-    private lateinit var page: LinearLayout
-    private var mode = "hidden"
-    private var userId = 0
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        mode = intent.getStringExtra(EXTRA_MODE).orEmpty().takeIf { it == "frozen" } ?: "hidden"
-        userId = android.os.Process.myUid() / 100000
-        page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(20))
-            setBackgroundColor(0xFFF5F6FA.toInt())
-        }
-        page.addView(TextView(this).apply {
-            text = if (mode == "frozen") "Frozen applications" else "Hidden applications"
-            textSize = 24f
-            setTextColor(0xFF1B2031.toInt())
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        })
-        page.addView(TextView(this).apply {
-            text = "This private drawer lists applications for the current Android profile. Select an app to open it."
-            textSize = 13f
-            setTextColor(0xFF687087.toInt())
-            setPadding(0, dp(8), 0, dp(12))
-        })
-        page.addView(TextView(this).apply { text = "Loading…"; textSize = 14f; setTag(LOADING_TAG) })
-        page.addView(Button(this).apply { text = "Close"; setOnClickListener { finish() } }, LinearLayout.LayoutParams(-1, dp(48)))
-        setContentView(android.widget.ScrollView(this).apply { addView(page) })
-
-        executor.execute {
-            val config = ConfigRepository(this).load()
-            val rules = if (mode == "frozen") config.frozenRules else config.hiddenRules
-            val selected = rules.filter { it.userId == userId }.sortedBy { it.packageName }
-            runOnUiThread {
-                if (isFinishing || isDestroyed) return@runOnUiThread
-                val loading = page.findViewWithTag<TextView>(LOADING_TAG)
-                if (loading != null) page.removeView(loading)
-                if (selected.isEmpty()) {
-                    page.addView(TextView(this).apply { text = "No applications in this drawer."; textSize = 14f; setPadding(0, dp(8), 0, dp(16)) }, page.childCount - 1)
-                } else {
-                    selected.forEach { rule ->
-                        page.addView(Button(this).apply {
-                            text = rule.packageName
-                            isAllCaps = false
-                            setOnClickListener { openRule(rule) }
-                        }, page.childCount - 1, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(7) })
-                    }
-                }
-            }
-        }
+        val mode = intent.getStringExtra(EXTRA_MODE).orEmpty().takeIf { it == "frozen" } ?: "hidden"
+        setGatedContent { DrawerScreen(mode, onClose = { finish() }) }
     }
-
-    private fun openRule(rule: AppRule) {
-        executor.execute {
-            val repository = ConfigRepository(this)
-            val configNow = repository.load()
-            val result = if (mode == "frozen") {
-                if (rule in configNow.freezeOriginallyDisabledRules) {
-                    val next = configNow.copy(
-                        frozenRules = configNow.frozenRules - rule,
-                        freezeOriginallyDisabledRules = configNow.freezeOriginallyDisabledRules - rule
-                    )
-                    if (repository.save(next)) {
-                        RootShell.Result(2, "This app was already disabled before VeilGuard managed it. Its disabled state was preserved; enable it in Android Settings to use it.")
-                    } else RootShell.Result(127, "Could not synchronize the configuration. The existing disabled state was left untouched.")
-                } else {
-                    val restored = RootShell.unfreeze(rule.userId, rule.packageName)
-                    if (!restored.ok) restored
-                    else {
-                        val next = configNow.copy(frozenRules = configNow.frozenRules - rule)
-                        if (repository.save(next)) RootShell.launchPackage(rule.userId, rule.packageName)
-                        else {
-                            val rollback = RootShell.freeze(rule.userId, rule.packageName)
-                            repository.save(configNow)
-                            RootShell.Result(127, "Could not synchronize the config; app re-freeze ${if (rollback.ok) "succeeded" else "failed"}.")
-                        }
-                    }
-                }
-            } else RootShell.launchPackage(rule.userId, rule.packageName)
-
-            runOnUiThread {
-                if (!result.ok) Toast.makeText(this, result.output, Toast.LENGTH_LONG).show()
-                else finish()
-            }
-        }
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-    override fun onDestroy() { executor.shutdownNow(); super.onDestroy() }
 
     companion object {
         const val EXTRA_MODE = "dev.lunyx.veilguard.extra.DRAWER_MODE"
-        private const val LOADING_TAG = "veilguard.drawer.loading"
+    }
+}
+
+@Composable
+private fun DrawerScreen(mode: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val userId = Process.myUid() / 100000
+    var rules by remember { mutableStateOf<List<AppRule>?>(null) }
+    LaunchedEffect(mode) {
+        val config = ConfigStore.reload()
+        val source = if (mode == "frozen") config.frozenRules else config.hiddenRules
+        rules = source.filter { it.userId == userId }.sortedBy { it.packageName }
+    }
+
+    fun open(rule: AppRule) {
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val now = ConfigStore.reload()
+                if (mode != "frozen") return@withContext RootShell.launchPackage(rule.userId, rule.packageName)
+                if (rule in now.freezeOriginallyDisabledRules) {
+                    val synced = ConfigStore.update {
+                        it.copy(
+                            frozenRules = it.frozenRules - rule,
+                            freezeOriginallyDisabledRules = it.freezeOriginallyDisabledRules - rule
+                        )
+                    }
+                    return@withContext if (synced) {
+                        RootShell.Result(2, "This app was already disabled before VeilGuard managed it. Its disabled state was preserved; enable it in Android Settings to use it.")
+                    } else RootShell.Result(127, "Could not synchronize the configuration. The existing disabled state was left untouched.")
+                }
+                val restored = RootShell.unfreeze(rule.userId, rule.packageName)
+                if (!restored.ok) return@withContext restored
+                if (ConfigStore.update { it.copy(frozenRules = it.frozenRules - rule) }) {
+                    RootShell.launchPackage(rule.userId, rule.packageName)
+                } else {
+                    val rollback = RootShell.freeze(rule.userId, rule.packageName)
+                    ConfigStore.update { now }
+                    RootShell.Result(127, "Could not synchronize the config; app re-freeze ${if (rollback.ok) "succeeded" else "failed"}.")
+                }
+            }
+            if (!result.ok) Toast.makeText(context, result.output, Toast.LENGTH_LONG).show() else onClose()
+        }
+    }
+
+    ScreenScaffold(if (mode == "frozen") "Frozen applications" else "Hidden applications", onBack = onClose) {
+        Hint("This private drawer lists applications for the current Android profile. Select an app to open it.")
+        val list = rules
+        when {
+            list == null -> LoadingIndicator(Modifier.padding(24.dp))
+            list.isEmpty() -> Hint("No applications in this drawer.")
+            else -> list.forEach { rule ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    shape = MaterialTheme.shapes.extraLarge,
+                    modifier = Modifier.fillMaxWidth().clickable { open(rule) }
+                ) {
+                    Row(
+                        Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AppIconImage(rule.packageName)
+                        Text(rule.packageName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+        }
     }
 }

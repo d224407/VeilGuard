@@ -2,244 +2,210 @@ package dev.lunyx.veilguard
 
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.Gravity
-import android.widget.Button
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.Switch
-import android.widget.TextView
 import android.widget.Toast
-import dev.lunyx.veilguard.core.ConfigRepository
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.lunyx.veilguard.core.ConfigStore
 import dev.lunyx.veilguard.core.GuardConfig
-import java.util.concurrent.Executors
+import dev.lunyx.veilguard.ui.Hint
+import dev.lunyx.veilguard.ui.ScreenScaffold
+import dev.lunyx.veilguard.ui.SectionHeader
+import dev.lunyx.veilguard.ui.SwitchRow
+import kotlinx.coroutines.launch
 
 class ProtectionSettingsActivity : GatedActivity() {
-    private val executor = Executors.newSingleThreadExecutor()
-    private lateinit var repository: ConfigRepository
-    private lateinit var page: LinearLayout
-    private var config = GuardConfig()
-    private var refreshing = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        repository = ConfigRepository(this)
-        page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(30)); setBackgroundColor(0xFFF5F6FA.toInt()) }
-        setContentView(ScrollView(this).apply { addView(page) })
-        loadAndRender()
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+        setGatedContent { SettingsScreen(version, onClose = { finish() }) }
+    }
+}
+
+private fun Context.syncAutomationServices(next: GuardConfig) {
+    val freeze = Intent(this, ScreenOffFreezeService::class.java)
+    if (next.freezeOnScreenOff) startForegroundService(freeze) else stopService(freeze)
+    val edge = Intent(this, EdgeGestureService::class.java)
+    if (next.edgeGesturesEnabled) startForegroundService(edge) else stopService(edge)
+}
+
+@Composable
+private fun SettingsScreen(version: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val config by ConfigStore.state.collectAsStateWithLifecycle()
+    var fp1 by remember(config.allowedFingerprintId1) { mutableStateOf(if (config.allowedFingerprintId1 == 0) "" else config.allowedFingerprintId1.toString()) }
+    var fp2 by remember(config.allowedFingerprintId2) { mutableStateOf(if (config.allowedFingerprintId2 == 0) "" else config.allowedFingerprintId2.toString()) }
+
+    fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+
+    fun save(after: ((GuardConfig) -> Unit)? = null, transform: (GuardConfig) -> GuardConfig) {
+        ConfigStore.applyLocal(transform)
+        scope.launch {
+            val synced = ConfigStore.update(transform)
+            if (!synced) toast("Saved locally, but the root config could not be updated.")
+            after?.invoke(ConfigStore.current())
+        }
     }
 
-    private fun loadAndRender() {
-        executor.execute {
-            val loaded = repository.load()
-            runOnUiThread { config = loaded; render() }
-        }
+    val component = ComponentName(context, VeilGuardAdminReceiver::class.java)
+    val adminLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val manager = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (manager.isAdminActive(component)) save { it.copy(preventUninstall = true) }
+        else toast("Device Admin was not enabled.")
     }
 
-    private fun render() {
-        refreshing = true
-        page.removeAllViews()
-        page.addView(label("Protection settings", 26, 0xFF1B2031.toInt(), true))
-        page.addView(label("Free features only. No account, subscription, license server, or remote activation.", 13, 0xFF687087.toInt()).apply { setPadding(0, dp(7), 0, dp(14)) })
-        page.addView(section("Authentication"))
-        page.addView(action("Change manager PIN") { startActivity(Intent(this, PinSetupActivity::class.java)) })
-        page.addView(action("Set or remove unlock pattern") { startActivity(Intent(this, PatternSetupActivity::class.java)) })
-        page.addView(toggle("Use enrolled device biometrics", config.biometricEnabled) { enabled ->
-            if (enabled && Build.VERSION.SDK_INT < 28) {
-                Toast.makeText(this, "BiometricPrompt requires Android 9 or newer.", Toast.LENGTH_LONG).show(); render(); return@toggle
-            }
-            save(config.copy(biometricEnabled = enabled))
+    fun openPin() = context.startActivity(Intent(context, PinSetupActivity::class.java))
+
+    ScreenScaffold("Protection settings", onBack = onClose) {
+        Hint("Free features only. No account, subscription, license server, or remote activation.")
+
+        SectionHeader("Authentication")
+        FilledTonalButton(onClick = { openPin() }, modifier = Modifier.fillMaxWidth()) { Text("Change manager PIN") }
+        FilledTonalButton(
+            onClick = { context.startActivity(Intent(context, PatternSetupActivity::class.java)) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Set or remove unlock pattern") }
+        SwitchRow("Use enrolled device biometrics", config.biometricEnabled, { enabled ->
+            if (enabled && Build.VERSION.SDK_INT < 28) toast("BiometricPrompt requires Android 9 or newer.")
+            else save { it.copy(biometricEnabled = enabled) }
         })
-        page.addView(label("Designated fingerprint IDs (optional)", 14, 0xFF31384F.toInt(), true).apply { setPadding(0, dp(10), 0, dp(5)) })
-        page.addView(label("Use diagnostics after authenticating with each desired finger to read its ID. Enter one or two IDs below. Leave both at 0 to accept any device biometric.", 12, 0xFF777F94.toInt()).apply { setPadding(0, 0, 0, dp(8)) })
-        val fingerprintIdFields = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val fingerprintIdOne = EditText(this).apply {
-            hint = "Fingerprint ID 1"; textSize = 14f; setSingleLine(true)
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            setText(if (config.allowedFingerprintId1 == 0) "" else config.allowedFingerprintId1.toString())
-            setPadding(dp(12), 0, dp(12), 0)
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(-1); cornerRadius = dp(10).toFloat(); setStroke(dp(1), 0xFFE2E5EE.toInt()) }
-        }
-        val fingerprintIdTwo = EditText(this).apply {
-            hint = "Fingerprint ID 2"; textSize = 14f; setSingleLine(true)
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            setText(if (config.allowedFingerprintId2 == 0) "" else config.allowedFingerprintId2.toString())
-            setPadding(dp(12), 0, dp(12), 0)
-            background = android.graphics.drawable.GradientDrawable().apply { setColor(-1); cornerRadius = dp(10).toFloat(); setStroke(dp(1), 0xFFE2E5EE.toInt()) }
-        }
-        fingerprintIdFields.addView(fingerprintIdOne, LinearLayout.LayoutParams(0, dp(48), 1f))
-        fingerprintIdFields.addView(fingerprintIdTwo, LinearLayout.LayoutParams(0, dp(48), 1f).apply { leftMargin = dp(8) })
-        page.addView(fingerprintIdFields)
-        page.addView(action("Save designated fingerprint IDs") {
-            val firstText = fingerprintIdOne.text.toString().trim()
-            val secondText = fingerprintIdTwo.text.toString().trim()
-            val first = if (firstText.isBlank()) 0 else firstText.toIntOrNull()
-            val second = if (secondText.isBlank()) 0 else secondText.toIntOrNull()
-            if (first == null || second == null || first < 0 || second < 0) {
-                Toast.makeText(this, "Fingerprint IDs must be non-negative integers.", Toast.LENGTH_LONG).show()
-            } else {
-                save(config.copy(allowedFingerprintId1 = first, allowedFingerprintId2 = second))
-            }
-        })
-        page.addView(toggle("Require authentication to open VeilGuard", config.managerLock) { enabled -> save(config.copy(managerLock = enabled)) })
-        page.addView(toggle("Relock protected apps when screen turns off", config.relockOnScreenOff) { enabled -> save(config.copy(relockOnScreenOff = enabled)) })
-
-        page.addView(section("Application visibility"))
-        page.addView(toggle("Hide protected apps from supported Settings, usage, battery and network pages", config.hideFromSettings) { enabled -> save(config.copy(hideFromSettings = enabled)) })
-        page.addView(toggle("Hide protected apps from share/open-with targets", config.hideFromShare) { enabled -> save(config.copy(hideFromShare = enabled)) })
-        page.addView(toggle("Hide protected apps from Recents", config.hideRecents) { enabled -> save(config.copy(hideRecents = enabled)) })
-        page.addView(toggle("Hide VeilGuard launcher icon", config.selfHidden) { enabled -> setSelfHidden(enabled) })
-        page.addView(label("Recovery: dial *#*#6688#*#* (where supported), or open veilguard://recover. Authenticate to restore the VeilGuard launcher icon.", 12, 0xFF777F94.toInt()).apply { setPadding(0, dp(5), 0, dp(10)) })
-
-        page.addView(section("Screen-off automation"))
-        page.addView(toggle("Freeze selected apps while the screen is off", config.freezeOnScreenOff) { enabled ->
-            if (enabled && config.screenOffFreezeRules.isEmpty()) {
-                Toast.makeText(this, "First select Screen Freeze on one or more app cards.", Toast.LENGTH_LONG).show(); render(); return@toggle
-            }
-            val next = config.copy(freezeOnScreenOff = enabled)
-            save(next) { syncAutomationServices(next) }
-        })
-        page.addView(label("Delay: ${config.freezeDelayMinutes} minutes", 13, 0xFF687087.toInt()).apply { setPadding(0, dp(7), 0, dp(4)) })
-        val delays = listOf(0, 1, 3, 5, 10, 15, 30, 60)
-        val delayRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        delays.forEach { delay ->
-            delayRow.addView(Button(this).apply {
-                text = if (delay == 0) "Now" else "${delay}m"
-                isAllCaps = false
-                alpha = if (config.freezeDelayMinutes == delay) 1f else 0.55f
-                setOnClickListener { save(config.copy(freezeDelayMinutes = delay)) }
-            }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(3) })
-        }
-        page.addView(delayRow)
-        page.addView(label("Only packages selected with Screen Freeze are affected. VeilGuard records which packages it disabled and restores only those packages when the screen wakes.", 12, 0xFF777F94.toInt()).apply { setPadding(0, dp(7), 0, dp(10)) })
-
-        page.addView(section("Edge drawers"))
-        page.addView(toggle("Enable bottom-corner edge gestures", config.edgeGesturesEnabled) { enabled ->
-            if (enabled && !Settings.canDrawOverlays(this)) {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                Toast.makeText(this, "Grant VeilGuard display-over-other-apps permission, then enable gestures again.", Toast.LENGTH_LONG).show()
-                render(); return@toggle
-            }
-            val next = config.copy(edgeGesturesEnabled = enabled)
-            save(next) { syncAutomationServices(next) }
-        })
-        page.addView(label("Swipe inward from the lower-left corner for hidden apps, or from the lower-right corner for frozen apps.", 12, 0xFF777F94.toInt()).apply { setPadding(0, dp(5), 0, dp(10)) })
-
-        page.addView(section("Uninstall protection"))
-        page.addView(toggle("Require authentication before removing VeilGuard", config.preventUninstall) { enabled ->
-            if (enabled) requestDeviceAdmin() else disableDeviceAdminAndSave()
-        })
-        page.addView(action("Temporarily allow uninstall (2 minutes)") { startActivity(Intent(this, UninstallProtectionActivity::class.java)) })
-        page.addView(label("Protection combines Android Device Admin with a system-process package-manager hook. An administrator can still recover the app through the authenticated uninstall window or by disabling device-admin protection manually.", 12, 0xFF777F94.toInt()).apply { setPadding(0, dp(6), 0, dp(10)) })
-
-        page.addView(section("Diagnostics"))
-        page.addView(action("Open diagnostics dashboard") { startActivity(Intent(this, DiagnosticsActivity::class.java)) })
-        page.addView(section("About"))
-        page.addView(label("VeilGuard ${versionName()} · LSPosed / Xposed API 82 · Android 8.0+\nThe system hooks are ROM- and Android-version-dependent. Missing internal methods are skipped independently; verify each enabled feature on the target device.", 12, 0xFF777F94.toInt()))
-        refreshing = false
-    }
-
-    private fun setSelfHidden(enabled: Boolean) {
-        if (enabled && !config.hasPin) {
-            Toast.makeText(this, "Set a PIN before hiding the launcher icon.", Toast.LENGTH_LONG).show()
-            render()
-            startActivity(Intent(this, PinSetupActivity::class.java))
-            return
-        }
-        val next = config.copy(selfHidden = enabled)
-        save(next) {
-            packageManager.setComponentEnabledSetting(
-                ComponentName(this, MainActivity::class.java),
-                if (enabled) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                android.content.pm.PackageManager.DONT_KILL_APP
+        Hint("Designated fingerprint IDs (optional). Use diagnostics after authenticating with each finger to read its ID. Leave both empty to accept any device biometric.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                fp1, { fp1 = it.filter(Char::isDigit).take(9) }, label = { Text("ID 1") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f)
             )
-            if (enabled) Toast.makeText(this, "Launcher icon hidden. Dial *#*#6688#*#* or open veilguard://recover to restore it.", Toast.LENGTH_LONG).show()
+            OutlinedTextField(
+                fp2, { fp2 = it.filter(Char::isDigit).take(9) }, label = { Text("ID 2") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f)
+            )
         }
-    }
+        OutlinedButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val first = if (fp1.isBlank()) 0 else fp1.toIntOrNull()
+                val second = if (fp2.isBlank()) 0 else fp2.toIntOrNull()
+                if (first == null || second == null) toast("Fingerprint IDs must be non-negative integers.")
+                else save { it.copy(allowedFingerprintId1 = first, allowedFingerprintId2 = second) }
+            }
+        ) { Text("Save designated fingerprint IDs") }
+        SwitchRow("Require authentication to open VeilGuard", config.managerLock, { enabled -> save { it.copy(managerLock = enabled) } })
+        SwitchRow("Relock protected apps when screen turns off", config.relockOnScreenOff, { enabled -> save { it.copy(relockOnScreenOff = enabled) } })
+        SwitchRow(
+            "Lock immediately when leaving an app", config.relockOnExit,
+            { enabled -> save { it.copy(relockOnExit = enabled) } },
+            subtitle = "Requires authentication again as soon as another app comes to the foreground."
+        )
 
-    private fun requestDeviceAdmin() {
-        if (!config.hasPin) {
-            Toast.makeText(this, "Set a PIN before enabling uninstall protection.", Toast.LENGTH_LONG).show()
-            render()
-            startActivity(Intent(this, PinSetupActivity::class.java))
-            return
-        }
-        val component = ComponentName(this, VeilGuardAdminReceiver::class.java)
-        val manager = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
-        if (manager.isAdminActive(component)) {
-            save(config.copy(preventUninstall = true)); return
-        }
-        val request = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component)
-            putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Protect VeilGuard from accidental uninstall. A two-minute authenticated removal window remains available.")
-        }
-        startActivityForResult(request, REQUEST_ADMIN)
-    }
+        SectionHeader("Application visibility")
+        SwitchRow("Hide protected apps from supported Settings, usage, battery and network pages", config.hideFromSettings, { enabled -> save { it.copy(hideFromSettings = enabled) } })
+        SwitchRow("Hide protected apps from share/open-with targets", config.hideFromShare, { enabled -> save { it.copy(hideFromShare = enabled) } })
+        SwitchRow("Hide protected apps from Recents", config.hideRecents, { enabled -> save { it.copy(hideRecents = enabled) } })
+        SwitchRow("Hide VeilGuard launcher icon", config.selfHidden, { enabled ->
+            if (enabled && !config.hasPin) {
+                toast("Set a PIN before hiding the launcher icon.")
+                openPin()
+            } else {
+                save({
+                    context.packageManager.setComponentEnabledSetting(
+                        ComponentName(context, MainActivity::class.java),
+                        if (enabled) PackageManager.COMPONENT_ENABLED_STATE_DISABLED else PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                    if (enabled) toast("Launcher icon hidden. Dial *#*#6688#*#* or open veilguard://recover to restore it.")
+                }) { it.copy(selfHidden = enabled) }
+            }
+        })
+        Hint("Recovery: dial *#*#6688#*#* (where supported), or open veilguard://recover. Authenticate to restore the VeilGuard launcher icon.")
 
-    @Deprecated("The Device Admin activity result API remains compatible with all supported Android versions.")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_ADMIN) {
-            val component = ComponentName(this, VeilGuardAdminReceiver::class.java)
-            val active = (getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager).isAdminActive(component)
-            if (active) save(config.copy(preventUninstall = true)) else { Toast.makeText(this, "Device Admin was not enabled.", Toast.LENGTH_LONG).show(); render() }
-        }
-    }
-
-    private fun disableDeviceAdminAndSave() {
-        val manager = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
-        val component = ComponentName(this, VeilGuardAdminReceiver::class.java)
-        if (manager.isAdminActive(component)) manager.removeActiveAdmin(component)
-        save(config.copy(preventUninstall = false, uninstallAllowUntil = 0L))
-    }
-
-    private fun save(next: GuardConfig, after: (() -> Unit)? = null) {
-        if (refreshing) return
-        config = next
-        executor.execute {
-            val synced = repository.save(next)
-            runOnUiThread {
-                if (!synced) Toast.makeText(this, "Saved locally, but the root config could not be updated.", Toast.LENGTH_LONG).show()
-                after?.invoke()
-                render()
+        SectionHeader("Screen-off automation")
+        SwitchRow("Freeze selected apps while the screen is off", config.freezeOnScreenOff, { enabled ->
+            if (enabled && config.screenOffFreezeRules.isEmpty()) toast("First select Screen Freeze on one or more apps.")
+            else save({ context.syncAutomationServices(it) }) { it.copy(freezeOnScreenOff = enabled) }
+        })
+        Hint("Freeze delay")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0, 1, 3, 5, 10, 15, 30, 60).forEach { delay ->
+                FilterChip(
+                    selected = config.freezeDelayMinutes == delay,
+                    onClick = { save { it.copy(freezeDelayMinutes = delay) } },
+                    label = { Text(if (delay == 0) "Now" else "${delay}m") }
+                )
             }
         }
+        Hint("Only packages selected with Screen Freeze are affected. VeilGuard records which packages it disabled and restores only those packages when the screen wakes.")
+
+        SectionHeader("Edge drawers")
+        SwitchRow("Enable bottom-corner edge gestures", config.edgeGesturesEnabled, { enabled ->
+            if (enabled && !Settings.canDrawOverlays(context)) {
+                context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+                toast("Grant VeilGuard display-over-other-apps permission, then enable gestures again.")
+            } else save({ context.syncAutomationServices(it) }) { it.copy(edgeGesturesEnabled = enabled) }
+        })
+        Hint("Swipe inward from the lower-left corner for hidden apps, or from the lower-right corner for frozen apps.")
+
+        SectionHeader("Uninstall protection")
+        SwitchRow("Require authentication before removing VeilGuard", config.preventUninstall, { enabled ->
+            val manager = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+            when {
+                !enabled -> {
+                    if (manager.isAdminActive(component)) manager.removeActiveAdmin(component)
+                    save { it.copy(preventUninstall = false, uninstallAllowUntil = 0L) }
+                }
+                !config.hasPin -> {
+                    toast("Set a PIN before enabling uninstall protection.")
+                    openPin()
+                }
+                manager.isAdminActive(component) -> save { it.copy(preventUninstall = true) }
+                else -> adminLauncher.launch(
+                    Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                        putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component)
+                        putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Protect VeilGuard from accidental uninstall. A two-minute authenticated removal window remains available.")
+                    }
+                )
+            }
+        })
+        FilledTonalButton(
+            onClick = { context.startActivity(Intent(context, UninstallProtectionActivity::class.java)) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Temporarily allow uninstall (2 minutes)") }
+        Hint("Protection combines Android Device Admin with a system-process package-manager hook. An administrator can still recover the app through the authenticated uninstall window.")
+
+        SectionHeader("Diagnostics")
+        FilledTonalButton(
+            onClick = { context.startActivity(Intent(context, DiagnosticsActivity::class.java)) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Open diagnostics dashboard") }
+
+        SectionHeader("About")
+        Hint("VeilGuard $version · LSPosed / Xposed API 82 · Android 8.0+. The system hooks are ROM- and Android-version-dependent; missing internal methods are skipped independently.")
     }
-
-    private fun syncAutomationServices(next: GuardConfig) {
-        if (next.freezeOnScreenOff) {
-            val service = Intent(this, ScreenOffFreezeService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
-        } else stopService(Intent(this, ScreenOffFreezeService::class.java))
-        if (next.edgeGesturesEnabled) {
-            val service = Intent(this, EdgeGestureService::class.java)
-            if (Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
-        } else stopService(Intent(this, EdgeGestureService::class.java))
-    }
-
-    private fun section(text: String) = label(text.uppercase(), 12, 0xFF5965D8.toInt(), true).apply { setPadding(0, dp(20), 0, dp(8)) }
-    private fun label(text: String, size: Int, color: Int, bold: Boolean = false) = TextView(this).apply {
-        this.text = text; textSize = size.toFloat(); setTextColor(color); if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
-    }
-    private fun toggle(text: String, checked: Boolean, changed: (Boolean) -> Unit) = Switch(this).apply {
-        this.text = text; textSize = 14f; isChecked = checked; setPadding(dp(12), dp(8), dp(12), dp(8))
-        background = android.graphics.drawable.GradientDrawable().apply { setColor(-1); cornerRadius = dp(12).toFloat() }
-        setOnCheckedChangeListener { _, enabled -> if (!refreshing) changed(enabled) }
-    }.also { /* returned as a real interactive switch */ }
-    private fun action(text: String, click: () -> Unit) = Button(this).apply { this.text = text; isAllCaps = false; setOnClickListener { click() } }
-    private fun versionName(): String = runCatching {
-        packageManager.getPackageInfo(packageName, 0).versionName
-    }.getOrNull().orEmpty()
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    override fun onResume() { super.onResume(); if (::page.isInitialized && !refreshing) loadAndRender() }
-    override fun onDestroy() { executor.shutdownNow(); super.onDestroy() }
-    companion object { private const val REQUEST_ADMIN = 4201 }
 }

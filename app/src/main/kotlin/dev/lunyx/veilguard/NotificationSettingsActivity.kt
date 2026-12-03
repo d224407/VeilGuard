@@ -1,166 +1,139 @@
 package dev.lunyx.veilguard
 
 import android.os.Bundle
-import android.text.InputType
-import android.view.Gravity
-import android.widget.Button
-import android.widget.CheckBox
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import dev.lunyx.veilguard.core.AppRule
-import dev.lunyx.veilguard.core.ConfigRepository
-import dev.lunyx.veilguard.core.GuardConfig
+import dev.lunyx.veilguard.core.ConfigStore
 import dev.lunyx.veilguard.core.NotificationProfile
-import java.util.concurrent.Executors
+import dev.lunyx.veilguard.ui.Hint
+import dev.lunyx.veilguard.ui.ScreenScaffold
+import dev.lunyx.veilguard.ui.SwitchRow
+import kotlinx.coroutines.launch
 
 /** Per-app notification disguise settings. Configuration is published to system_server. */
 class NotificationSettingsActivity : GatedActivity() {
-    private val executor = Executors.newSingleThreadExecutor()
-    private lateinit var repository: ConfigRepository
-    private lateinit var page: LinearLayout
-    private lateinit var displayName: EditText
-    private lateinit var title: EditText
-    private lateinit var body: EditText
-    private lateinit var icon: CheckBox
-    private lateinit var blockActions: CheckBox
-    private lateinit var hideOnLockScreen: CheckBox
-    private lateinit var suppressHeadsUp: CheckBox
-    private lateinit var mute: CheckBox
-    private lateinit var status: TextView
-    private lateinit var rule: AppRule
-    private var config = GuardConfig()
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pkg = intent.getStringExtra(EXTRA_PACKAGE).orEmpty()
         val userId = intent.getIntExtra(EXTRA_USER, -1)
-        if (pkg.isBlank() || userId < 0) { finish(); return }
-        rule = runCatching { AppRule(userId, pkg) }.getOrElse { finish(); return }
-        repository = ConfigRepository(this)
-        page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(22), dp(20), dp(28))
-            setBackgroundColor(0xFFF5F6FA.toInt())
-        }
-        setContentView(ScrollView(this).apply { addView(page) })
-        page.addView(label("Notification disguise", 25, true))
-        page.addView(label("${intent.getStringExtra(EXTRA_LABEL).orEmpty()}  ·  ${rule.packageName}\nProfile ${rule.userId}", 12).apply { setPadding(0, dp(6), 0, dp(14)) })
-        status = label("Loading saved profile…", 12).apply { setPadding(0, 0, 0, dp(10)) }
-        page.addView(status)
-
-        displayName = field("Replacement app name", 80)
-        title = field("Replacement notification title", 120)
-        body = field("Replacement notification body", 240).apply {
-            minLines = 3
-            gravity = Gravity.TOP
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-        }
-        page.addView(displayName, params(52, 5))
-        page.addView(title, params(52, 9))
-        page.addView(body, params(110, 9))
-        icon = check("Use VeilGuard shield as notification icon")
-        blockActions = check("Remove notification action buttons")
-        hideOnLockScreen = check("Hide notification content on lock screen")
-        suppressHeadsUp = check("Reduce heads-up / pop-up presentation")
-        mute = check("Silence sound and vibration")
-        listOf(icon, blockActions, hideOnLockScreen, suppressHeadsUp, mute).forEach { page.addView(it) }
-        page.addView(label("Saving this profile also enables Mask alerts for this app. Android notification channels and OEM SystemUI can override some presentation settings.", 12).apply { setPadding(0, dp(10), 0, dp(12)) })
-        page.addView(Button(this).apply { text = "Save notification profile"; setOnClickListener { save() } }, params(52, 8))
-        page.addView(Button(this).apply { text = "Remove profile"; setOnClickListener { remove() } }, params(48, 6))
-
-        executor.execute {
-            val loaded = repository.load()
-            val profile = loaded.notificationProfiles[rule] ?: NotificationProfile()
-            runOnUiThread {
-                config = loaded
-                displayName.setText(profile.displayName)
-                title.setText(profile.title)
-                body.setText(profile.body)
-                icon.isChecked = profile.useVeilGuardIcon
-                blockActions.isChecked = profile.blockActions
-                hideOnLockScreen.isChecked = profile.hideOnLockScreen
-                suppressHeadsUp.isChecked = profile.suppressHeadsUp
-                mute.isChecked = loaded.silentNotificationRules.contains(rule)
-                status.text = if (rule in loaded.notificationPrivacyRules) "Mask alerts is enabled for this app." else "Mask alerts is currently off. Saving this profile will enable it."
-            }
-        }
+        val rule = if (pkg.isBlank() || userId < 0) null else runCatching { AppRule(userId, pkg) }.getOrNull()
+        if (rule == null) { finish(); return }
+        val label = intent.getStringExtra(EXTRA_LABEL).orEmpty()
+        setGatedContent { NotificationScreen(rule, label, onClose = { finish() }) }
     }
-
-    private fun save() {
-        val profile = NotificationProfile(
-            displayName = displayName.text.toString().trim().take(80),
-            title = title.text.toString().trim().take(120).ifBlank { "Protected notification" },
-            body = body.text.toString().trim().take(240).ifBlank { "Content hidden by VeilGuard" },
-            useVeilGuardIcon = icon.isChecked,
-            blockActions = blockActions.isChecked,
-            hideOnLockScreen = hideOnLockScreen.isChecked,
-            suppressHeadsUp = suppressHeadsUp.isChecked
-        )
-        val next = config.copy(
-            notificationPrivacyRules = config.notificationPrivacyRules + rule,
-            silentNotificationRules = if (mute.isChecked) config.silentNotificationRules + rule else config.silentNotificationRules - rule,
-            notificationProfiles = config.notificationProfiles + (rule to profile)
-        )
-        persist(next, "Notification profile saved.")
-    }
-
-    private fun remove() {
-        val next = config.copy(
-            notificationPrivacyRules = config.notificationPrivacyRules - rule,
-            silentNotificationRules = config.silentNotificationRules - rule,
-            notificationProfiles = config.notificationProfiles - rule
-        )
-        persist(next, "Notification profile removed.")
-    }
-
-    private fun persist(next: GuardConfig, success: String) {
-        status.text = "Saving to the system configuration…"
-        executor.execute {
-            val saved = repository.save(next)
-            runOnUiThread {
-                if (saved) {
-                    Toast.makeText(this, success, Toast.LENGTH_LONG).show()
-                    finish()
-                } else {
-                    status.text = "Root sync failed. The local copy was retained; retry after granting su access."
-                    Toast.makeText(this, "Could not publish notification settings to system_server.", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-    }
-
-    private fun field(hintText: String, maxLength: Int) = EditText(this).apply {
-        hint = hintText
-        textSize = 14f
-        setSingleLine(maxLength <= 120)
-        filters = arrayOf(android.text.InputFilter.LengthFilter(maxLength))
-        setPadding(dp(13), dp(8), dp(13), dp(8))
-        background = android.graphics.drawable.GradientDrawable().apply {
-            setColor(-1); cornerRadius = dp(11).toFloat(); setStroke(dp(1), 0xFFE2E5EE.toInt())
-        }
-    }
-
-    private fun check(text: String) = CheckBox(this).apply {
-        this.text = text
-        textSize = 14f
-        setPadding(dp(8), dp(8), dp(8), dp(8))
-    }
-
-    private fun label(text: String, size: Int, bold: Boolean = false) = TextView(this).apply {
-        this.text = text; textSize = size.toFloat(); setTextColor(0xFF394158.toInt())
-        if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
-    }
-
-    private fun params(height: Int, top: Int) = LinearLayout.LayoutParams(-1, dp(height)).apply { topMargin = dp(top) }
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-    override fun onDestroy() { executor.shutdownNow(); super.onDestroy() }
 
     companion object {
         const val EXTRA_PACKAGE = "dev.lunyx.veilguard.extra.NOTIFICATION_PACKAGE"
         const val EXTRA_LABEL = "dev.lunyx.veilguard.extra.NOTIFICATION_LABEL"
         const val EXTRA_USER = "dev.lunyx.veilguard.extra.NOTIFICATION_USER"
+    }
+}
+
+@Composable
+private fun NotificationScreen(rule: AppRule, label: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var loaded by remember { mutableStateOf(false) }
+    var maskOn by remember { mutableStateOf(false) }
+    var displayName by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    var useIcon by remember { mutableStateOf(false) }
+    var blockActions by remember { mutableStateOf(true) }
+    var hideLock by remember { mutableStateOf(true) }
+    var headsUp by remember { mutableStateOf(true) }
+    var mute by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Loading saved profile…") }
+
+    LaunchedEffect(rule) {
+        val config = ConfigStore.reload()
+        val profile = config.notificationProfiles[rule] ?: NotificationProfile()
+        displayName = profile.displayName
+        title = profile.title
+        body = profile.body
+        useIcon = profile.useVeilGuardIcon
+        blockActions = profile.blockActions
+        hideLock = profile.hideOnLockScreen
+        headsUp = profile.suppressHeadsUp
+        mute = rule in config.silentNotificationRules
+        maskOn = rule in config.notificationPrivacyRules
+        status = if (maskOn) "Mask alerts is enabled for this app." else "Mask alerts is currently off. Saving this profile will enable it."
+        loaded = true
+    }
+
+    fun persist(success: String, transform: (dev.lunyx.veilguard.core.GuardConfig) -> dev.lunyx.veilguard.core.GuardConfig) {
+        status = "Saving to the system configuration…"
+        scope.launch {
+            if (ConfigStore.update(transform)) {
+                Toast.makeText(context, success, Toast.LENGTH_LONG).show()
+                onClose()
+            } else {
+                status = "Root sync failed. Retry after granting su access."
+                Toast.makeText(context, "Could not publish notification settings to system_server.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    ScreenScaffold("Notification disguise", onBack = onClose) {
+        Hint("$label · ${rule.packageName} · profile ${rule.userId}")
+        Hint(status)
+        OutlinedTextField(displayName, { displayName = it.take(80) }, label = { Text("Replacement app name") }, singleLine = true, enabled = loaded, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(title, { title = it.take(120) }, label = { Text("Replacement notification title") }, singleLine = true, enabled = loaded, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(body, { body = it.take(240) }, label = { Text("Replacement notification body") }, minLines = 3, enabled = loaded, modifier = Modifier.fillMaxWidth())
+        SwitchRow("Use VeilGuard shield as notification icon", useIcon, { useIcon = it })
+        SwitchRow("Remove notification action buttons", blockActions, { blockActions = it })
+        SwitchRow("Hide notification content on lock screen", hideLock, { hideLock = it })
+        SwitchRow("Reduce heads-up / pop-up presentation", headsUp, { headsUp = it })
+        SwitchRow("Silence sound and vibration", mute, { mute = it })
+        Hint("Saving this profile also enables Mask alerts for this app. Android notification channels and OEM SystemUI can override some presentation settings.")
+        Button(
+            enabled = loaded,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val profile = NotificationProfile(
+                    displayName = displayName.trim().take(80),
+                    title = title.trim().take(120).ifBlank { "Protected notification" },
+                    body = body.trim().take(240).ifBlank { "Content hidden by VeilGuard" },
+                    useVeilGuardIcon = useIcon,
+                    blockActions = blockActions,
+                    hideOnLockScreen = hideLock,
+                    suppressHeadsUp = headsUp
+                )
+                persist("Notification profile saved.") { cfg ->
+                    cfg.copy(
+                        notificationPrivacyRules = cfg.notificationPrivacyRules + rule,
+                        silentNotificationRules = if (mute) cfg.silentNotificationRules + rule else cfg.silentNotificationRules - rule,
+                        notificationProfiles = cfg.notificationProfiles + (rule to profile)
+                    )
+                }
+            }
+        ) { Text("Save notification profile") }
+        OutlinedButton(
+            enabled = loaded,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                persist("Notification profile removed.") { cfg ->
+                    cfg.copy(
+                        notificationPrivacyRules = cfg.notificationPrivacyRules - rule,
+                        silentNotificationRules = cfg.silentNotificationRules - rule,
+                        notificationProfiles = cfg.notificationProfiles - rule
+                    )
+                }
+            }
+        ) { Text("Remove profile") }
     }
 }
