@@ -29,7 +29,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -159,7 +159,7 @@ fun MainScreen(
             }
             if (ui.loadingApps && ui.apps.isEmpty()) {
                 item(key = "loading") {
-                    Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) { LoadingIndicator() }
+                    Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() }
                 }
             } else if (visible.isEmpty()) {
                 item(key = "empty") { Hint("No applications found for this profile.") }
@@ -210,7 +210,7 @@ private fun StatusCard(ui: MainUiState, config: GuardConfig, onOpenPin: () -> Un
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (ui.rootOk == null) LoadingIndicator(Modifier.size(36.dp))
+                if (ui.rootOk == null) CircularProgressIndicator(Modifier.size(36.dp))
                 Column {
                     Text(
                         when {

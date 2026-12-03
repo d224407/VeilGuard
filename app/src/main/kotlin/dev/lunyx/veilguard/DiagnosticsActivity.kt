@@ -7,7 +7,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -87,7 +87,7 @@ private fun DiagnosticsScreen(onClose: () -> Unit) {
         ) {
             val text = output
             if (text == null) {
-                LoadingIndicator(Modifier.padding(24.dp))
+                CircularProgressIndicator(Modifier.padding(24.dp))
             } else {
                 SelectionContainer {
                     Text(text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp))

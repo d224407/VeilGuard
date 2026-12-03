@@ -2,8 +2,7 @@ package dev.lunyx.veilguard.ui
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -23,7 +22,7 @@ private val DarkFallback = darkColorScheme(
     tertiary = Color(0xFFE5B6F7)
 )
 
-/** Material 3 Expressive theme with dynamic color on Android 12+. */
+/** Material 3 theme with dynamic color on Android 12+. */
 @Composable
 fun VeilGuardTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
@@ -33,9 +32,5 @@ fun VeilGuardTheme(content: @Composable () -> Unit) {
         dark -> DarkFallback
         else -> LightFallback
     }
-    MaterialExpressiveTheme(
-        colorScheme = scheme,
-        motionScheme = MotionScheme.expressive(),
-        content = content
-    )
+    MaterialTheme(colorScheme = scheme, content = content)
 }

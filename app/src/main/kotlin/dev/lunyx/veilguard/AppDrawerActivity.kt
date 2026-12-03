@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,7 +93,7 @@ private fun DrawerScreen(mode: String, onClose: () -> Unit) {
         Hint("This private drawer lists applications for the current Android profile. Select an app to open it.")
         val list = rules
         when {
-            list == null -> LoadingIndicator(Modifier.padding(24.dp))
+            list == null -> CircularProgressIndicator(Modifier.padding(24.dp))
             list.isEmpty() -> Hint("No applications in this drawer.")
             else -> list.forEach { rule ->
                 Card(
