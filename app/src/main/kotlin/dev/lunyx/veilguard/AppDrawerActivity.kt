@@ -1,6 +1,5 @@
 package dev.lunyx.veilguard
 
-import android.app.Activity
 import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
@@ -11,7 +10,7 @@ import dev.lunyx.veilguard.core.ConfigRepository
 import dev.lunyx.veilguard.core.RootShell
 import java.util.concurrent.Executors
 
-class AppDrawerActivity : Activity() {
+class AppDrawerActivity : GatedActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var page: LinearLayout
     private var mode = "hidden"

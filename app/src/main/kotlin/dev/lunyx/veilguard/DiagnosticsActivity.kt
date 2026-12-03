@@ -1,6 +1,5 @@
 package dev.lunyx.veilguard
 
-import android.app.Activity
 import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
@@ -12,7 +11,7 @@ import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.Executors
 
-class DiagnosticsActivity : Activity() {
+class DiagnosticsActivity : GatedActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var output: TextView
 

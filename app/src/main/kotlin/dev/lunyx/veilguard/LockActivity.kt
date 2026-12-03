@@ -1,6 +1,5 @@
 package dev.lunyx.veilguard
 
-import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
@@ -8,6 +7,8 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.view.WindowManager
+import dev.lunyx.veilguard.core.ConfigRepository
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -24,7 +25,7 @@ import dev.lunyx.veilguard.core.RootShell
 import java.util.concurrent.Executors
 import java.util.UUID
 
-class LockActivity : Activity() {
+class LockActivity : BaseActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var pinInput: EditText
     private lateinit var titleText: TextView
@@ -35,6 +36,7 @@ class LockActivity : Activity() {
     private var challenge: String = ""
     private var targetPackage: String = ""
     private var recoveryMode = false
+    private var managerMode = false
     private var configReady = false
     private var loadedConfig: GuardConfig? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -42,6 +44,7 @@ class LockActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         val page = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -119,10 +122,11 @@ class LockActivity : Activity() {
 
     private fun applyChallenge(challengeIntent: Intent) {
         recoveryMode = challengeIntent.getBooleanExtra(EXTRA_RECOVERY, false)
+        managerMode = challengeIntent.getBooleanExtra(EXTRA_MANAGER, false)
         challenge = challengeIntent.getStringExtra(EXTRA_CHALLENGE).orEmpty()
         targetPackage = challengeIntent.getStringExtra(EXTRA_PACKAGE).orEmpty()
         val label = challengeIntent.getStringExtra(EXTRA_LABEL).orEmpty().ifBlank { targetPackage }
-        if (!recoveryMode && (challenge.isBlank() || targetPackage.isBlank())) {
+        if (!recoveryMode && !managerMode && (challenge.isBlank() || targetPackage.isBlank())) {
             finish()
             return
         }
@@ -130,9 +134,14 @@ class LockActivity : Activity() {
         pinInput.isEnabled = true
         pinInput.text?.clear()
         patternView.clearPattern()
-        detailText.text = if (recoveryMode) "Enter your VeilGuard PIN to restore the launcher icon" else "Unlock $label to continue"
+        detailText.text = when {
+            recoveryMode -> "Enter your VeilGuard PIN to restore the launcher icon"
+            managerMode -> "Authenticate to open VeilGuard"
+            else -> "Unlock $label to continue"
+        }
         executor.execute {
-            val config = RootShell.readConfig()?.let { runCatching { GuardConfigCodec.decode(it) }.getOrNull() }
+            val config = if (managerMode) runCatching { ConfigRepository(applicationContext).load() }.getOrNull()
+            else RootShell.readConfig()?.let { runCatching { GuardConfigCodec.decode(it) }.getOrNull() }
             runOnUiThread {
                 loadedConfig = config
                 configReady = config?.hasPin == true
@@ -276,18 +285,24 @@ class LockActivity : Activity() {
         pinInput.text?.clear()
         val attempts = authPreferences.getInt("attempts", 0) + 1
         if (attempts >= 5) {
-            val until = System.currentTimeMillis() + 30_000L
-            authPreferences.edit().putInt("attempts", 0).putLong("blocked_until", until).apply()
-            detailText.text = "Too many attempts. Authentication paused for 30 seconds."
+            val lockouts = authPreferences.getInt("lockouts", 0)
+            val waitMs = (30_000L shl lockouts.coerceAtMost(6)).coerceAtMost(30L * 60_000L)
+            val until = System.currentTimeMillis() + waitMs
+            authPreferences.edit().putInt("attempts", 0).putInt("lockouts", lockouts + 1).putLong("blocked_until", until).apply()
+            detailText.text = "Too many attempts. Authentication paused for ${waitMs / 1000} seconds."
             pinInput.isEnabled = false
             pinButton.isEnabled = false
             mainHandler.postDelayed({
                 if (!isFinishing) {
                     pinInput.isEnabled = true
                     pinButton.isEnabled = true
-                    detailText.text = if (recoveryMode) "Enter your VeilGuard PIN to restore the launcher icon" else "Unlock $targetPackage to continue"
+                    detailText.text = when {
+                        recoveryMode -> "Enter your VeilGuard PIN to restore the launcher icon"
+                        managerMode -> "Authenticate to open VeilGuard"
+                        else -> "Unlock $targetPackage to continue"
+                    }
                 }
-            }, 30_000L)
+            }, waitMs)
         } else {
             authPreferences.edit().putInt("attempts", attempts).apply()
             detailText.text = "Incorrect credential · ${5 - attempts} attempts before cooldown"
@@ -295,8 +310,15 @@ class LockActivity : Activity() {
     }
 
     private fun completeAuthentication() {
-        authPreferences.edit().remove("attempts").remove("blocked_until").apply()
+        authPreferences.edit().remove("attempts").remove("lockouts").remove("blocked_until").apply()
+        if (managerMode) {
+            ManagerAuth.unlock()
+            setResult(RESULT_OK)
+            finish()
+            return
+        }
         if (recoveryMode) {
+            ManagerAuth.unlock()
             val config = loadedConfig ?: GuardConfig()
             val restored = config.copy(selfHidden = false)
             executor.execute {
@@ -341,5 +363,6 @@ class LockActivity : Activity() {
         const val EXTRA_PACKAGE = "dev.lunyx.veilguard.extra.PACKAGE"
         const val EXTRA_LABEL = "dev.lunyx.veilguard.extra.LABEL"
         const val EXTRA_RECOVERY = "dev.lunyx.veilguard.extra.RECOVERY"
+        const val EXTRA_MANAGER = "dev.lunyx.veilguard.extra.MANAGER"
     }
 }

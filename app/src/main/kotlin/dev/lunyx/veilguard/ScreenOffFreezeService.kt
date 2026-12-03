@@ -1,8 +1,10 @@
 package dev.lunyx.veilguard
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -13,6 +15,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import dev.lunyx.veilguard.core.AppRule
 import dev.lunyx.veilguard.core.ConfigRepository
 import dev.lunyx.veilguard.core.RootShell
@@ -26,6 +30,16 @@ class ScreenOffFreezeService : Service() {
     private val preferences by lazy { getSharedPreferences("veilguard_screen_freeze", MODE_PRIVATE) }
     private var receiver: BroadcastReceiver? = null
     private val screenGeneration = AtomicLong(0L)
+    private val alarmManager by lazy { getSystemService(ALARM_SERVICE) as AlarmManager }
+    private val wakeLock by lazy {
+        (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "veilguard:freeze")
+    }
+    private val tickIntent by lazy {
+        PendingIntent.getBroadcast(
+            this, 0, Intent(ACTION_FREEZE_TICK).setPackage(packageName),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
 
     private val freezeTask = Runnable {
         val generation = screenGeneration.get()
@@ -34,6 +48,7 @@ class ScreenOffFreezeService : Service() {
             val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
             if (power.isInteractive) return@execute
             freezeScheduledApps()
+            runCatching { if (wakeLock.isHeld) wakeLock.release() }
         }
     }
 
@@ -54,12 +69,14 @@ class ScreenOffFreezeService : Service() {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
+            addAction(ACTION_FREEZE_TICK)
         }
         receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 when (intent?.action) {
                     Intent.ACTION_SCREEN_OFF -> scheduleFreeze()
                     Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> restoreScheduledApps()
+                    ACTION_FREEZE_TICK -> freezeTask.run()
                 }
             }
         }
@@ -83,7 +100,7 @@ class ScreenOffFreezeService : Service() {
                 return@execute
             }
             val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
-            if (!power.isInteractive) scheduleFreeze()
+            if (!power.isInteractive) scheduleFreeze() else restoreScheduledAppsNow()
         }
         return START_STICKY
     }
@@ -91,12 +108,19 @@ class ScreenOffFreezeService : Service() {
     private fun scheduleFreeze() {
         val generation = screenGeneration.incrementAndGet()
         handler.removeCallbacks(freezeTask)
+        alarmManager.cancel(tickIntent)
+        runCatching { wakeLock.acquire(60_000L) }
         worker.execute {
             val config = ConfigRepository(this).load()
             if (!config.freezeOnScreenOff || config.screenOffFreezeRules.isEmpty()) return@execute
             val delay = config.freezeDelayMinutes.coerceIn(0, 180) * 60_000L
             handler.post {
-                if (generation == screenGeneration.get()) handler.postDelayed(freezeTask, delay)
+                if (generation != screenGeneration.get()) return@post
+                // postDelayed uses uptime, which stalls in deep sleep; use an alarm for real delays
+                if (delay == 0L) handler.post(freezeTask)
+                else alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + delay, tickIntent
+                )
             }
         }
     }
@@ -104,6 +128,7 @@ class ScreenOffFreezeService : Service() {
     private fun restoreScheduledApps() {
         screenGeneration.incrementAndGet()
         handler.removeCallbacks(freezeTask)
+        alarmManager.cancel(tickIntent)
         worker.execute { restoreScheduledAppsNow() }
     }
 
@@ -134,6 +159,8 @@ class ScreenOffFreezeService : Service() {
 
     override fun onDestroy() {
         screenGeneration.incrementAndGet()
+        alarmManager.cancel(tickIntent)
+        runCatching { if (wakeLock.isHeld) wakeLock.release() }
         handler.removeCallbacksAndMessages(null)
         receiver?.let { runCatching { unregisterReceiver(it) } }
         worker.execute { restoreScheduledAppsNow() }
@@ -152,6 +179,7 @@ class ScreenOffFreezeService : Service() {
 
     companion object {
         const val ACTION_STOP = "dev.lunyx.veilguard.action.STOP_SCREEN_FREEZE"
+        private const val ACTION_FREEZE_TICK = "dev.lunyx.veilguard.action.FREEZE_TICK"
         private const val CHANNEL = "veilguard_automation"
         private const val NOTIFICATION_ID = 4101
         private const val KEY_ACTIVE = "service_disabled_packages"

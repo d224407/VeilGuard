@@ -1,6 +1,5 @@
 package dev.lunyx.veilguard
 
-import android.app.Activity
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.Button
@@ -13,7 +12,7 @@ import dev.lunyx.veilguard.core.PatternHasher
 import dev.lunyx.veilguard.core.PinHasher
 import java.util.concurrent.Executors
 
-class PatternSetupActivity : Activity() {
+class PatternSetupActivity : BaseActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var currentPin: EditText
     private lateinit var firstPattern: PatternView

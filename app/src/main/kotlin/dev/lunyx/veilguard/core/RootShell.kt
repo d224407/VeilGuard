@@ -84,7 +84,7 @@ object RootShell {
 
     fun freeze(userId: Int, packageName: String): Result {
         validateTarget(userId, packageName)
-        if (packageName in criticalPackages) {
+        if (packageName in criticalPackages || packageName in activeSystemPackages(userId)) {
             return Result(2, "Refusing to freeze a critical Android component: $packageName")
         }
         val command = "am force-stop --user $userId $packageName >/dev/null 2>&1; " +
@@ -154,12 +154,27 @@ object RootShell {
         return id to timestamp
     }
 
+    /** Current home app and input method of the user; freezing either breaks the device UI. */
+    private fun activeSystemPackages(userId: Int): Set<String> {
+        val result = execute(
+            "cmd package resolve-activity --brief --user $userId -a android.intent.action.MAIN " +
+                "-c android.intent.category.HOME 2>/dev/null | tail -n 1; " +
+                "settings get --user $userId secure default_input_method 2>/dev/null",
+            timeoutSeconds = 8
+        )
+        val component = Regex("([A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+)/")
+        return result.output.lineSequence().mapNotNull { component.find(it)?.groupValues?.get(1) }.toSet()
+    }
+
     private val criticalPackages = setOf(
         "android", "com.android.systemui", "com.android.settings", "com.android.phone",
         "com.android.packageinstaller", "com.android.permissioncontroller",
         "com.google.android.permissioncontroller", "com.android.launcher3",
         "com.google.android.apps.nexuslauncher", "com.miui.home", "com.sec.android.app.launcher",
-        "com.huawei.android.launcher"
+        "com.huawei.android.launcher", "com.android.shell", "com.android.providers.settings",
+        "com.android.providers.contacts", "com.android.providers.telephony", "com.android.server.telecom",
+        "com.google.android.gms", "com.google.android.gsf", "com.android.inputmethod.latin",
+        "com.google.android.inputmethod.latin", "com.google.android.webview", "com.android.webview"
     )
 
     private fun validateTarget(userId: Int, packageName: String) {

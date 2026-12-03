@@ -1,6 +1,5 @@
 package dev.lunyx.veilguard
 
-import android.app.Activity
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -18,7 +17,7 @@ import dev.lunyx.veilguard.core.NotificationProfile
 import java.util.concurrent.Executors
 
 /** Per-app notification disguise settings. Configuration is published to system_server. */
-class NotificationSettingsActivity : Activity() {
+class NotificationSettingsActivity : GatedActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var repository: ConfigRepository
     private lateinit var page: LinearLayout

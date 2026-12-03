@@ -1,6 +1,5 @@
 package dev.lunyx.veilguard
 
-import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
@@ -20,7 +19,7 @@ import dev.lunyx.veilguard.core.ConfigRepository
 import dev.lunyx.veilguard.core.GuardConfig
 import java.util.concurrent.Executors
 
-class ProtectionSettingsActivity : Activity() {
+class ProtectionSettingsActivity : GatedActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var repository: ConfigRepository
     private lateinit var page: LinearLayout
@@ -87,6 +86,7 @@ class ProtectionSettingsActivity : Activity() {
                 save(config.copy(allowedFingerprintId1 = first, allowedFingerprintId2 = second))
             }
         })
+        page.addView(toggle("Require authentication to open VeilGuard", config.managerLock) { enabled -> save(config.copy(managerLock = enabled)) })
         page.addView(toggle("Relock protected apps when screen turns off", config.relockOnScreenOff) { enabled -> save(config.copy(relockOnScreenOff = enabled)) })
 
         page.addView(section("Application visibility"))
@@ -140,7 +140,7 @@ class ProtectionSettingsActivity : Activity() {
         page.addView(section("Diagnostics"))
         page.addView(action("Open diagnostics dashboard") { startActivity(Intent(this, DiagnosticsActivity::class.java)) })
         page.addView(section("About"))
-        page.addView(label("VeilGuard 0.3.0 · LSPosed / Xposed API 82 · Android 8.0+\nThe system hooks are ROM- and Android-version-dependent. Missing internal methods are skipped independently; verify each enabled feature on the target device.", 12, 0xFF777F94.toInt()))
+        page.addView(label("VeilGuard ${versionName()} · LSPosed / Xposed API 82 · Android 8.0+\nThe system hooks are ROM- and Android-version-dependent. Missing internal methods are skipped independently; verify each enabled feature on the target device.", 12, 0xFF777F94.toInt()))
         refreshing = false
     }
 
@@ -233,6 +233,10 @@ class ProtectionSettingsActivity : Activity() {
         setOnCheckedChangeListener { _, enabled -> if (!refreshing) changed(enabled) }
     }.also { /* returned as a real interactive switch */ }
     private fun action(text: String, click: () -> Unit) = Button(this).apply { this.text = text; isAllCaps = false; setOnClickListener { click() } }
+    private fun versionName(): String = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName
+    }.getOrNull().orEmpty()
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onResume() { super.onResume(); if (::page.isInitialized && !refreshing) loadAndRender() }

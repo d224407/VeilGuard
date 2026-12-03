@@ -87,6 +87,7 @@ object FrameworkHooks {
         hookFingerprintIdentity(classLoader)
         hookRecents(classLoader)
         hookUninstallProtection(classLoader)
+        hookRecentsRestore(classLoader)
     }
 
     private fun hookActivityStarts(classLoader: ClassLoader) {
@@ -117,7 +118,7 @@ object FrameworkHooks {
                 try {
                     val targetIntent = param.args.firstOrNull { it is Intent } as? Intent ?: return
                     val packageName = resolvePackage(targetIntent, param.thisObject) ?: return
-                    val userId = param.args.filterIsInstance<Int>().lastOrNull() ?: 0
+                    val userId = param.args.filterIsInstance<Int>().lastOrNull()?.let(::resolveUserId) ?: 0
                     interceptLaunch(param, param.thisObject, targetIntent, packageName, userId)
                 } catch (error: Throwable) {
                     log("ActivityTaskManager launch hook error: ${error.javaClass.simpleName}: ${error.message}")
@@ -159,6 +160,14 @@ object FrameworkHooks {
             }
         })
         log("hooked ActivityStarter.executeRequest (launcher/Recents fallback)")
+    }
+
+    /** Maps USER_CURRENT and friends to the foreground user id. */
+    private fun resolveUserId(userId: Int): Int {
+        if (userId >= 0) return userId
+        return runCatching {
+            XposedHelpers.callStaticMethod(android.app.ActivityManager::class.java, "getCurrentUser") as Int
+        }.getOrDefault(0)
     }
 
     private fun interceptLaunch(
@@ -250,8 +259,8 @@ object FrameworkHooks {
                         val launcherQuery = intent?.action == Intent.ACTION_MAIN &&
                             intent.categories?.contains(Intent.CATEGORY_LAUNCHER) == true
                         val shareQuery = intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE
-                        val settingsCaller = config.hideFromSettings && isSettingsCaller(param.args, systemContext)
-                        val normalLauncher = launcherQuery && !isVeilGuardOrShellCaller(param.args, systemContext)
+                        val settingsCaller = config.hideFromSettings && isSettingsCaller(param.args, sysCtx())
+                        val normalLauncher = launcherQuery && !isVeilGuardOrShellCaller(param.args, sysCtx())
                         if (normalLauncher || (shareQuery && config.hideFromShare) || settingsCaller) {
                             filterResolveResults(param.result, userId, config.hiddenRules)
                         }
@@ -270,7 +279,7 @@ object FrameworkHooks {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         runCatching {
                             val config = loadConfig()
-                            if (!config.hideFromSettings || !isSettingsCaller(param.args, systemContext)) return
+                            if (!config.hideFromSettings || !isSettingsCaller(param.args, sysCtx())) return
                             val userId = param.args.filterIsInstance<Int>().lastOrNull()?.takeIf { it in 0..999 } ?: 0
                             filterPackageObjects(param.result, userId, config.hiddenRules)
                         }.onFailure { log("Settings package-list filter error: ${it.message}") }
@@ -283,7 +292,7 @@ object FrameworkHooks {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         runCatching {
                             val config = loadConfig()
-                            if (!config.hideFromSettings || !isSettingsCaller(param.args, systemContext)) return
+                            if (!config.hideFromSettings || !isSettingsCaller(param.args, sysCtx())) return
                             if (param.result == null) return
                             val requestedPackage = param.args.filterIsInstance<String>().firstOrNull() ?: return
                             val userId = param.args.filterIsInstance<Int>().lastOrNull()?.takeIf { it in 0..999 } ?: 0
@@ -307,7 +316,7 @@ object FrameworkHooks {
                         val userId = userHandle?.let {
                             runCatching { XposedHelpers.callMethod(it, "getIdentifier") as Int }.getOrNull()
                         } ?: 0
-                        if (isVeilGuardOrShellCaller(param.args, systemContext)) return
+                        if (isVeilGuardOrShellCaller(param.args, sysCtx())) return
                         val hidden = loadConfig().hiddenRules
                         list.removeAll { item ->
                             val info = item?.let {
@@ -353,20 +362,9 @@ object FrameworkHooks {
         }
     }
 
-    /**
-     * AOSP has several overloads of queryIntentActivitiesInternal:
-     * (Intent, String, flags, userId),
-     * (Intent, String, flags, filterCallingUid, userId), and
-     * the modern private-flags overload where userId is argument 5.
-     */
-    private fun queryUserId(args: Array<Any?>): Int {
-        val index = when {
-            args.size >= 8 -> 5
-            args.size >= 5 -> 4
-            else -> 3
-        }
-        return args.getOrNull(index) as? Int ?: 0
-    }
+    /** userId is the last int argument on every overload (Android 15 inserted callingPid before it). */
+    private fun queryUserId(args: Array<Any?>): Int =
+        args.filterIsInstance<Int>().lastOrNull()?.takeIf { it >= 0 } ?: 0
 
     private fun filterResolveResults(result: Any?, userId: Int, hidden: Set<AppRule>) {
         if (result == null || hidden.isEmpty()) return
@@ -415,7 +413,7 @@ object FrameworkHooks {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     runCatching {
                         val config = loadConfig()
-                        if (!config.hideFromSettings || !isSettingsCaller(param.args, systemContext)) return
+                        if (!config.hideFromSettings || !isSettingsCaller(param.args, sysCtx())) return
                         val list = resultList(param.result) ?: return
                         list.removeAll { entry ->
                             if (entry == null) return@removeAll false
@@ -438,7 +436,7 @@ object FrameworkHooks {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         runCatching {
                             val config = loadConfig()
-                            if (!config.hideFromSettings || !isSettingsCaller(param.args, systemContext)) return
+                            if (!config.hideFromSettings || !isSettingsCaller(param.args, sysCtx())) return
                             val list = resultList(param.result) ?: return
                             val userId = param.args.filterIsInstance<Int>().lastOrNull()?.takeIf { it in 0..999 } ?: 0
                             list.removeAll { entry ->
@@ -570,7 +568,7 @@ object FrameworkHooks {
     /** A shared UID is hidden only if every package mapped to it is hidden for that user. */
     private fun isHiddenUid(uid: Int, hidden: Set<AppRule>): Boolean {
         if (uid <= 0 || appIdOf(uid) < 10_000) return false
-        val context = systemContext ?: return false
+        val context = sysCtx() ?: return false
         val packages = runCatching { context.packageManager.getPackagesForUid(uid)?.toList().orEmpty() }
             .getOrDefault(emptyList())
         if (packages.isEmpty()) return false
@@ -653,7 +651,7 @@ object FrameworkHooks {
 
     private fun applyVeilGuardNotificationIcon(notification: Notification) {
         runCatching {
-            val context = systemContext ?: return
+            val context = sysCtx() ?: return
             val resources = context.packageManager.getResourcesForApplication(MODULE_PACKAGE)
             val drawableId = resources.getIdentifier("ic_veilguard_foreground", "drawable", MODULE_PACKAGE)
             if (drawableId <= 0) return
@@ -795,6 +793,30 @@ object FrameworkHooks {
         }
     }
 
+    /**
+     * A task that still has a root activity is moved to front directly by
+     * ActivityTaskSupervisor.startActivityFromRecents and never reaches ActivityStarter.
+     */
+    private fun hookRecentsRestore(classLoader: ClassLoader) {
+        val clazz = XposedHelpers.findClassIfExists("com.android.server.wm.ActivityTaskSupervisor", classLoader)
+            ?: return
+        if (!hasMethod(clazz, "startActivityFromRecents")) return
+        XposedBridge.hookAllMethods(clazz, "startActivityFromRecents", object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                runCatching {
+                    val taskId = param.args.filterIsInstance<Int>().getOrNull(2) ?: return
+                    val root = XposedHelpers.getObjectField(param.thisObject, "mRootWindowContainer") ?: return
+                    val task = XposedHelpers.callMethod(root, "anyTaskForId", taskId) ?: return
+                    val pkg = taskPackage(task) ?: return
+                    val userId = taskUserId(task) ?: return
+                    val intent = XposedHelpers.getObjectField(task, "intent") as? Intent ?: return
+                    interceptLaunch(param, param.thisObject, Intent(intent), pkg, userId)
+                }.onFailure { log("Recents restore hook error: ${it.message}") }
+            }
+        })
+        log("hooked ActivityTaskSupervisor.startActivityFromRecents")
+    }
+
     private fun hookUninstallProtection(classLoader: ClassLoader) {
         val candidates = listOf("com.android.server.pm.PackageManagerService", "com.android.server.pm.PackageManagerService\$PackageManagerInternalImpl")
         candidates.forEach { className ->
@@ -812,7 +834,8 @@ object FrameworkHooks {
                             when (returnType) {
                                 Int::class.javaPrimitiveType -> param.result = -1
                                 Boolean::class.javaPrimitiveType -> param.result = false
-                                else -> param.throwable = SecurityException("VeilGuard uninstall protection is enabled")
+                                else -> if (notifyDeleteBlocked(param.args)) param.result = null
+                                else param.throwable = SecurityException("VeilGuard uninstall protection is enabled")
                             }
                             log("blocked package deletion while uninstall protection is enabled")
                         }.onFailure { log("uninstall guard error: ${it.message}") }
@@ -820,6 +843,17 @@ object FrameworkHooks {
                 })
             }
         }
+    }
+
+    /** Reports DELETE_FAILED_DEVICE_POLICY_MANAGER to the delete observer so callers fail cleanly. */
+    private fun notifyDeleteBlocked(args: Array<Any?>): Boolean {
+        val observerClass = XposedHelpers.findClassIfExists("android.content.pm.IPackageDeleteObserver2", null)
+            ?: return false
+        val observer = args.firstOrNull { it != null && observerClass.isInstance(it) } ?: return false
+        return runCatching {
+            XposedHelpers.callMethod(observer, "onPackageDeleted", MODULE_PACKAGE, -2, "VeilGuard uninstall protection is enabled")
+            true
+        }.getOrDefault(false)
     }
 
     private fun filterPackageObjects(result: Any?, userId: Int, hidden: Set<AppRule>) {
@@ -992,6 +1026,19 @@ object FrameworkHooks {
         }
     }
 
+    /** System context, resolved lazily so filters work before the first locked launch. */
+    private fun sysCtx(): Context? {
+        systemContext?.let { return it }
+        val resolved = runCatching {
+            val thread = XposedHelpers.callStaticMethod(
+                XposedHelpers.findClass("android.app.ActivityThread", null), "currentActivityThread"
+            )
+            XposedHelpers.callMethod(thread, "getSystemContext") as? Context
+        }.getOrNull()
+        if (resolved != null) systemContext = resolved
+        return resolved
+    }
+
     private fun getSystemContext(service: Any): Context? {
         val direct = runCatching { XposedHelpers.getObjectField(service, "mContext") as? Context }.getOrNull()
         if (direct != null) return direct
@@ -1054,9 +1101,12 @@ object FrameworkHooks {
         )
     }
 
+    // ActivityManager.START_SUCCESS / START_ABORTED. START_ABORTED is never returned externally,
+    // ActivityStarter maps it to START_SUCCESS. Fatal codes (-100..-1) make callers throw.
     private fun startCanceledResult(param: XC_MethodHook.MethodHookParam): Any? {
-        val returnType = (param.method as? Method)?.returnType
-        return if (returnType == Int::class.javaPrimitiveType) -6 else null
+        val method = param.method as? Method ?: return null
+        if (method.returnType != Int::class.javaPrimitiveType) return null
+        return if (method.declaringClass.simpleName == "ActivityStarter") 102 else 0
     }
 
     private fun hasMethod(clazz: Class<*>, name: String): Boolean =

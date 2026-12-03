@@ -1,6 +1,5 @@
 package dev.lunyx.veilguard
 
-import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -26,7 +25,7 @@ import dev.lunyx.veilguard.core.GuardConfig
 import dev.lunyx.veilguard.core.RootShell
 import java.util.concurrent.Executors
 
-class MainActivity : Activity() {
+class MainActivity : GatedActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var repository: ConfigRepository
     private lateinit var statusText: TextView
@@ -41,6 +40,8 @@ class MainActivity : Activity() {
     private var packageNames: List<String> = emptyList()
     private var searchQuery: String = ""
     private var rendering = false
+    private var labels: Map<String, String> = emptyMap()
+    private val iconCache = HashMap<String, android.graphics.drawable.Drawable?>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -159,7 +160,7 @@ class MainActivity : Activity() {
         notes.addView(label("1. Grant root access when prompted.\n2. Enable VeilGuard in LSPosed for “system” and “android”, then reboot.\n3. Set a PIN; optionally configure pattern and device biometrics.\n4. Select Lock, Hide, Freeze, Screen Freeze, Mask alerts, or Silent per app.\n5. Open Protection Settings for Settings/share/Recents filtering, screen-off automation, edge drawers, recovery, and uninstall protection.\n\nLock intercepts app starts in ActivityTaskManager. Hide filters launcher and supported system queries. Screen Freeze disables selected packages after the screen turns off and restores only packages VeilGuard disabled when the screen wakes.", 13, Color.rgb(75, 82, 102)))
         page.addView(notes)
 
-        page.addView(label("VeilGuard 0.3.0 · LSPosed / Xposed API 82 · Android 8.0+", 11, Color.rgb(140, 145, 159)).apply {
+        page.addView(label("VeilGuard ${versionName()} · LSPosed / Xposed API 82 · Android 8.0+", 11, Color.rgb(140, 145, 159)).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(20), 0, 0)
         })
@@ -224,6 +225,7 @@ class MainActivity : Activity() {
             }
             packageNames = found.filterNot { it == packageName }
                 .filter { runCatching { AppRule(userId, it) }.isSuccess }
+            labels = packageNames.associateWith { loadLabel(it) }
             runOnUiThread { renderApps() }
         }
     }
@@ -258,7 +260,9 @@ class MainActivity : Activity() {
         }
         val icon = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            val drawable = runCatching { packageManager.getApplicationIcon(appPackage) }.getOrNull()
+            val drawable = iconCache.getOrPut(appPackage) {
+                runCatching { packageManager.getApplicationIcon(appPackage) }.getOrNull()
+            }
             if (drawable != null) setImageDrawable(drawable)
             else setImageResource(android.R.drawable.sym_def_app_icon)
         }
@@ -386,7 +390,7 @@ class MainActivity : Activity() {
                 current
             } else next
             runOnUiThread {
-                renderApps()
+                if (!synced && (frozeNow || unfrozeNow)) renderApps()
                 if (!synced) {
                     val message = rollbackMessage ?: "Saved locally, but root config sync failed."
                     Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -458,10 +462,16 @@ class MainActivity : Activity() {
         statusText.text = "${config.lockRules.size} locked · ${config.hiddenRules.size} hidden · ${config.frozenRules.size} frozen · ${config.notificationPrivacyRules.size} private alerts · ${config.notificationProfiles.size} custom profiles"
     }
 
-    private fun appLabel(appPackage: String): String = runCatching {
+    private fun appLabel(appPackage: String): String = labels[appPackage] ?: appPackage
+
+    private fun loadLabel(appPackage: String): String = runCatching {
         @Suppress("DEPRECATION")
         packageManager.getApplicationInfo(appPackage, 0).loadLabel(packageManager).toString()
     }.getOrDefault(appPackage)
+
+    private fun versionName(): String = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName
+    }.getOrNull().orEmpty()
 
     private fun ruleSwitch(title: String, checked: Boolean, onChange: (Boolean) -> Unit): Switch = Switch(this).apply {
         text = title

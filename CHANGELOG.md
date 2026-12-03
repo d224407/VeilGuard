@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.1
+
+- Manager screens now require authentication (5-minute session); new toggle "Require authentication to open VeilGuard".
+- Locked apps already in Recents are intercepted via `ActivityTaskSupervisor.startActivityFromRecents`.
+- Fixed launcher/share/Settings hiding on Android 15+ (`queryIntentActivitiesInternal` gained `callingPid`).
+- Blocked launches return a valid start result instead of an undefined fatal code that made callers throw.
+- System context is resolved lazily so UID-based filters work before the first locked launch.
+- Uninstall protection reports failure to the delete observer instead of throwing.
+- PIN lockout now escalates (30 s up to 30 min); lock screen sets FLAG_SECURE.
+- Screen-off freeze delay uses an alarm (uptime timers stall in deep sleep) and restores leftovers on service start.
+- Freeze refuses the current home app and input method; extended critical package list.
+- Edge-to-edge insets for Android 15+; cached labels/icons and no full re-render per toggle.
+- Build: `kotlinOptions` replaced by `compilerOptions` (error since Kotlin 2.2); release workflow moved to Node 24 action majors; fuller `.gitignore`.
+
 ## 0.3.0
 
 - Added `ActivityStarter.executeRequest` as a second app-lock enforcement boundary for resolved task launches and Recents restoration paths.

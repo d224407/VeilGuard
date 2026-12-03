@@ -1,6 +1,5 @@
 package dev.lunyx.veilguard
 
-import android.app.Activity
 import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.Button
@@ -12,7 +11,7 @@ import dev.lunyx.veilguard.core.ConfigRepository
 import dev.lunyx.veilguard.core.PinHasher
 import java.util.concurrent.Executors
 
-class PinSetupActivity : Activity() {
+class PinSetupActivity : BaseActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var currentPin: EditText
     private lateinit var newPin: EditText

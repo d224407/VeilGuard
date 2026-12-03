@@ -1,6 +1,5 @@
 package dev.lunyx.veilguard
 
-import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
@@ -17,7 +16,7 @@ import dev.lunyx.veilguard.core.ConfigRepository
 import dev.lunyx.veilguard.core.PinHasher
 import java.util.concurrent.Executors
 
-class UninstallProtectionActivity : Activity() {
+class UninstallProtectionActivity : BaseActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var pin: EditText
 

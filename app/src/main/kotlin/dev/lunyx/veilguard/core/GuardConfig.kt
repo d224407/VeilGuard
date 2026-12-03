@@ -53,7 +53,8 @@ data class GuardConfig(
     val edgeGesturesEnabled: Boolean = false,
     val preventUninstall: Boolean = false,
     val uninstallAllowUntil: Long = 0L,
-    val selfHidden: Boolean = false
+    val selfHidden: Boolean = false,
+    val managerLock: Boolean = true
 ) {
     val hasPin: Boolean get() = pinSalt.isNotBlank() && pinHash.isNotBlank()
     val hasPattern: Boolean get() = patternSalt.isNotBlank() && patternHash.isNotBlank()
@@ -104,6 +105,7 @@ object GuardConfigCodec {
             .put("prevent_uninstall", config.preventUninstall)
             .put("uninstall_allow_until", config.uninstallAllowUntil)
             .put("self_hidden", config.selfHidden)
+            .put("manager_lock", config.managerLock)
         return root.toString()
     }
 
@@ -135,7 +137,8 @@ object GuardConfigCodec {
             edgeGesturesEnabled = root.optBoolean("edge_gestures_enabled", false),
             preventUninstall = root.optBoolean("prevent_uninstall", false),
             uninstallAllowUntil = root.optLong("uninstall_allow_until", 0L),
-            selfHidden = root.optBoolean("self_hidden", false)
+            selfHidden = root.optBoolean("self_hidden", false),
+            managerLock = root.optBoolean("manager_lock", true)
         )
     }
 
