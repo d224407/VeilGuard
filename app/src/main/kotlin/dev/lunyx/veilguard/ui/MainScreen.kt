@@ -1,8 +1,12 @@
 package dev.lunyx.veilguard.ui
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,30 +19,31 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,8 +54,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -88,8 +94,8 @@ fun MainScreen(
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
-                title = { Text("VeilGuard", fontWeight = FontWeight.Bold) },
+            LargeFlexibleTopAppBar(
+                title = { Text("VeilGuard") },
                 actions = {
                     IconButton(onClick = vm::refreshAll) { Icon(Icons.Filled.Refresh, contentDescription = "Reload apps") }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
@@ -102,20 +108,24 @@ fun MainScreen(
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             item(key = "status") { StatusCard(ui, config, onOpenPin) }
             item(key = "actions") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FilledTonalButton(onClick = vm::syncRules) { Text("Sync rules") }
-                    OutlinedButton(onClick = { onOpenDrawer("hidden") }) { Text("Hidden apps") }
-                    OutlinedButton(onClick = { onOpenDrawer("frozen") }) { Text("Frozen apps") }
-                    TextButton(onClick = { confirmRestore = true }) { Text("Restore frozen") }
+                FlowRow(
+                    Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    VeilTonalButton(onClick = vm::syncRules) { Text("Sync rules") }
+                    VeilOutlinedButton(onClick = { onOpenDrawer("hidden") }) { Text("Hidden apps") }
+                    VeilOutlinedButton(onClick = { onOpenDrawer("frozen") }) { Text("Frozen apps") }
+                    VeilTextButton(onClick = { confirmRestore = true }) { Text("Restore frozen") }
                 }
             }
             if (ui.users.size > 1) {
                 item(key = "profiles") {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(ui.users, key = { it.id }) { user ->
                             FilterChip(
                                 selected = user.id == ui.userId,
@@ -127,8 +137,8 @@ fun MainScreen(
                 }
             }
             item(key = "search") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    OutlinedTextField(
+                Column(Modifier.padding(top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextField(
                         value = ui.query,
                         onValueChange = vm::setQuery,
                         placeholder = { Text("Search by app or package") },
@@ -139,19 +149,28 @@ fun MainScreen(
                             }
                         },
                         singleLine = true,
-                        shape = MaterialTheme.shapes.extraLarge,
+                        shape = CircleShape,
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            disabledIndicatorColor = Color.Transparent,
+                            errorIndicatorColor = Color.Transparent
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         FilterChip(
                             selected = ui.showSystem,
                             onClick = { vm.setShowSystem(!ui.showSystem) },
-                            label = { Text("Show system apps") }
+                            label = { Text("Show system apps") },
+                            leadingIcon = if (ui.showSystem) ({ Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }) else null
                         )
                         Spacer(Modifier.weight(1f))
                         Text(
                             "${visible.size} apps",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -159,17 +178,18 @@ fun MainScreen(
             }
             if (ui.loadingApps && ui.apps.isEmpty()) {
                 item(key = "loading") {
-                    Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator() }
+                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 }
             } else if (visible.isEmpty()) {
                 item(key = "empty") { Hint("No applications found for this profile.") }
             }
-            items(visible, key = { it.packageName }) { entry ->
+            itemsIndexed(visible, key = { _, entry -> entry.packageName }) { index, entry ->
                 val rule = remember(ui.userId, entry.packageName) { AppRule(ui.userId, entry.packageName) }
                 AppRow(
                     entry = entry,
                     config = config,
                     rule = rule,
+                    shape = segmentShape(index, visible.size),
                     expanded = expanded == entry.packageName,
                     onToggleExpand = { expanded = if (expanded == entry.packageName) null else entry.packageName },
                     onRule = { type, enabled ->
@@ -178,14 +198,6 @@ fun MainScreen(
                         } else vm.setRule(entry.packageName, type, enabled)
                     },
                     onNotification = { onOpenNotification(ui.userId, entry.packageName, entry.label) }
-                )
-            }
-            item(key = "footer") {
-                Text(
-                    "VeilGuard $versionName · LSPosed / Xposed API 82 · Android 8.0+",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
                 )
             }
         }
@@ -203,29 +215,46 @@ fun MainScreen(
 
 @Composable
 private fun StatusCard(ui: MainUiState, config: GuardConfig, onOpenPin: () -> Unit) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    val problem = ui.rootOk == false
+    val container = if (problem) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
+    val onContainer = if (problem) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
+    Surface(
+        color = container,
+        contentColor = onContainer,
         shape = MaterialTheme.shapes.extraLarge,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (ui.rootOk == null) CircularProgressIndicator(Modifier.size(36.dp))
-                Column {
+        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (ui.rootOk == null) {
+                    LoadingIndicator(Modifier.size(64.dp))
+                } else {
+                    ShapeBadge(
+                        size = 64.dp,
+                        container = if (problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    ) {
+                        Icon(
+                            if (problem) Icons.Filled.Warning else Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = if (problem) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f)) {
                     Text(
                         when {
                             ui.rootOk == null -> "Checking root access…"
-                            ui.rootOk == false -> "Root unavailable"
+                            problem -> "Root unavailable"
                             !config.hasPin -> "PIN not set"
                             else -> "Protection active"
                         },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleLargeEmphasized
                     )
                     Text(
                         when {
-                            ui.rootOk == false -> "Grant su access to publish and manage rules."
-                            !config.hasPin -> "Set an authentication PIN to activate app locking."
+                            problem -> "Grant su access to publish and manage rules."
+                            !config.hasPin -> "Set a PIN to activate app locking."
                             else -> "${config.lockRules.size} locked · ${config.hiddenRules.size} hidden · ${config.frozenRules.size} frozen · " +
                                 "${config.notificationPrivacyRules.size} masked"
                         },
@@ -233,7 +262,7 @@ private fun StatusCard(ui: MainUiState, config: GuardConfig, onOpenPin: () -> Un
                     )
                 }
             }
-            Button(onClick = onOpenPin) { Text(if (config.hasPin) "Change PIN" else "Set PIN") }
+            VeilButton(onClick = onOpenPin) { Text(if (config.hasPin) "Change PIN" else "Set PIN") }
         }
     }
 }
@@ -243,6 +272,7 @@ private fun AppRow(
     entry: AppEntry,
     config: GuardConfig,
     rule: AppRule,
+    shape: Shape,
     expanded: Boolean,
     onToggleExpand: () -> Unit,
     onRule: (RuleType, Boolean) -> Unit,
@@ -255,20 +285,17 @@ private fun AppRow(
         if (rule in config.notificationPrivacyRules) add("Masked")
         if (rule in config.silentNotificationRules) add("Silent")
     }
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    val motion = MaterialTheme.motionScheme
+    SegmentCard(shape = shape, onClick = onToggleExpand) {
         Column {
             Row(
-                Modifier.clickable(onClick = onToggleExpand).padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 AppIconImage(entry.packageName)
                 Column(Modifier.weight(1f)) {
-                    Text(entry.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(entry.label, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         if (tags.isEmpty()) entry.packageName else tags.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
@@ -277,18 +304,22 @@ private fun AppRow(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text("Lock", style = MaterialTheme.typography.labelMedium)
-                Switch(checked = rule in config.lockRules, onCheckedChange = { onRule(RuleType.LOCK, it) })
+                VeilSwitch(rule in config.lockRules) { onRule(RuleType.LOCK, it) }
             }
-            AnimatedVisibility(expanded) {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
-                    Text(entry.packageName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
-                    RuleSwitch("Hide from launcher", rule in config.hiddenRules) { onRule(RuleType.HIDE, it) }
-                    RuleSwitch("Freeze (disable package)", rule in config.frozenRules) { onRule(RuleType.FREEZE, it) }
-                    RuleSwitch("Freeze while screen is off", rule in config.screenOffFreezeRules) { onRule(RuleType.SCREEN_FREEZE, it) }
-                    RuleSwitch("Mask notifications", rule in config.notificationPrivacyRules) { onRule(RuleType.NOTIFICATION_PRIVACY, it) }
-                    RuleSwitch("Silent notifications", rule in config.silentNotificationRules) { onRule(RuleType.SILENT_NOTIFICATION, it) }
-                    TextButton(onClick = onNotification) { Text("Customize notification disguise") }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.defaultEffectsSpec())
+            ) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RuleChip("Hide", rule in config.hiddenRules) { onRule(RuleType.HIDE, it) }
+                        RuleChip("Freeze", rule in config.frozenRules) { onRule(RuleType.FREEZE, it) }
+                        RuleChip("Freeze when screen off", rule in config.screenOffFreezeRules) { onRule(RuleType.SCREEN_FREEZE, it) }
+                        RuleChip("Mask notifications", rule in config.notificationPrivacyRules) { onRule(RuleType.NOTIFICATION_PRIVACY, it) }
+                        RuleChip("Silent", rule in config.silentNotificationRules) { onRule(RuleType.SILENT_NOTIFICATION, it) }
+                    }
+                    VeilTextButton(onClick = onNotification) { Text("Notification disguise") }
                 }
             }
         }
@@ -296,12 +327,11 @@ private fun AppRow(
 }
 
 @Composable
-private fun RuleSwitch(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
+private fun RuleChip(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    FilterChip(
+        selected = checked,
+        onClick = { onChange(!checked) },
+        label = { Text(title) },
+        leadingIcon = if (checked) ({ Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }) else null
+    )
 }

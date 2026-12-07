@@ -9,7 +9,6 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,7 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import dev.lunyx.veilguard.core.ConfigStore
 import dev.lunyx.veilguard.core.PinHasher
-import dev.lunyx.veilguard.ui.Hint
+import dev.lunyx.veilguard.ui.VeilButton
 import dev.lunyx.veilguard.ui.PinField
 import dev.lunyx.veilguard.ui.ScreenScaffold
 import dev.lunyx.veilguard.ui.setVeilContent
@@ -44,9 +43,8 @@ private fun UninstallScreen(onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     ScreenScaffold("Allow uninstall", onBack = onClose) {
-        Hint("Verify the manager PIN to open a two-minute uninstall window. Device-admin protection is removed first; the system hook then permits VeilGuard's package deletion only until the window closes.")
         PinField(pin, { pin = it; error = null }, "VeilGuard PIN", error)
-        Button(
+        VeilButton(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 scope.launch {

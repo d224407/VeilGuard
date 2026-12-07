@@ -2,9 +2,11 @@ package dev.lunyx.veilguard
 
 import android.os.Bundle
 import android.widget.Toast
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -14,14 +16,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import dev.lunyx.veilguard.core.AppRule
 import dev.lunyx.veilguard.core.ConfigStore
 import dev.lunyx.veilguard.core.NotificationProfile
 import dev.lunyx.veilguard.ui.Hint
 import dev.lunyx.veilguard.ui.ScreenScaffold
+import dev.lunyx.veilguard.ui.SegmentedGroup
 import dev.lunyx.veilguard.ui.SwitchRow
+import dev.lunyx.veilguard.ui.VeilButton
+import dev.lunyx.veilguard.ui.VeilOutlinedButton
 import kotlinx.coroutines.launch
 
 /** Per-app notification disguise settings. Configuration is published to system_server. */
@@ -57,7 +64,7 @@ private fun NotificationScreen(rule: AppRule, label: String, onClose: () -> Unit
     var hideLock by remember { mutableStateOf(true) }
     var headsUp by remember { mutableStateOf(true) }
     var mute by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Loading saved profile…") }
+    var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(rule) {
         val config = ConfigStore.reload()
@@ -71,37 +78,37 @@ private fun NotificationScreen(rule: AppRule, label: String, onClose: () -> Unit
         headsUp = profile.suppressHeadsUp
         mute = rule in config.silentNotificationRules
         maskOn = rule in config.notificationPrivacyRules
-        status = if (maskOn) "Mask alerts is enabled for this app." else "Mask alerts is currently off. Saving this profile will enable it."
         loaded = true
     }
 
     fun persist(success: String, transform: (dev.lunyx.veilguard.core.GuardConfig) -> dev.lunyx.veilguard.core.GuardConfig) {
-        status = "Saving to the system configuration…"
+        busy = true
         scope.launch {
             if (ConfigStore.update(transform)) {
                 Toast.makeText(context, success, Toast.LENGTH_LONG).show()
                 onClose()
             } else {
-                status = "Root sync failed. Retry after granting su access."
-                Toast.makeText(context, "Could not publish notification settings to system_server.", Toast.LENGTH_LONG).show()
+                busy = false
+                Toast.makeText(context, "Root sync failed. Retry after granting su access.", Toast.LENGTH_LONG).show()
             }
         }
     }
 
     ScreenScaffold("Notification disguise", onBack = onClose) {
         Hint("$label · ${rule.packageName} · profile ${rule.userId}")
-        Hint(status)
-        OutlinedTextField(displayName, { displayName = it.take(80) }, label = { Text("Replacement app name") }, singleLine = true, enabled = loaded, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(title, { title = it.take(120) }, label = { Text("Replacement notification title") }, singleLine = true, enabled = loaded, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(body, { body = it.take(240) }, label = { Text("Replacement notification body") }, minLines = 3, enabled = loaded, modifier = Modifier.fillMaxWidth())
-        SwitchRow("Use VeilGuard shield as notification icon", useIcon, { useIcon = it })
-        SwitchRow("Remove notification action buttons", blockActions, { blockActions = it })
-        SwitchRow("Hide notification content on lock screen", hideLock, { hideLock = it })
-        SwitchRow("Reduce heads-up / pop-up presentation", headsUp, { headsUp = it })
-        SwitchRow("Silence sound and vibration", mute, { mute = it })
-        Hint("Saving this profile also enables Mask alerts for this app. Android notification channels and OEM SystemUI can override some presentation settings.")
-        Button(
-            enabled = loaded,
+        if (!loaded) Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
+        OutlinedTextField(displayName, { displayName = it.take(80) }, label = { Text("Replacement app name") }, singleLine = true, enabled = loaded, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(title, { title = it.take(120) }, label = { Text("Replacement title") }, singleLine = true, enabled = loaded, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(body, { body = it.take(240) }, label = { Text("Replacement body") }, minLines = 3, enabled = loaded, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
+        SegmentedGroup {
+            item { SwitchRow("VeilGuard shield as notification icon", useIcon, { useIcon = it }, shape = it) }
+            item { SwitchRow("Remove action buttons", blockActions, { blockActions = it }, shape = it) }
+            item { SwitchRow("Hide content on lock screen", hideLock, { hideLock = it }, shape = it) }
+            item { SwitchRow("Reduce heads-up presentation", headsUp, { headsUp = it }, shape = it) }
+            item { SwitchRow("Silence sound and vibration", mute, { mute = it }, shape = it) }
+        }
+        VeilButton(
+            enabled = loaded && !busy,
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 val profile = NotificationProfile(
@@ -121,9 +128,9 @@ private fun NotificationScreen(rule: AppRule, label: String, onClose: () -> Unit
                     )
                 }
             }
-        ) { Text("Save notification profile") }
-        OutlinedButton(
-            enabled = loaded,
+        ) { Text("Save profile") }
+        VeilOutlinedButton(
+            enabled = loaded && !busy,
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 persist("Notification profile removed.") { cfg ->

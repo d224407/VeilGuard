@@ -2,7 +2,10 @@ package dev.lunyx.veilguard.ui
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -10,6 +13,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 
 private val LightFallback = lightColorScheme(
     primary = Color(0xFF5965D8),
@@ -22,7 +26,16 @@ private val DarkFallback = darkColorScheme(
     tertiary = Color(0xFFE5B6F7)
 )
 
-/** Material 3 theme with dynamic color on Android 12+. */
+// Larger radii than baseline M3 for the expressive look
+private val VeilShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(36.dp)
+)
+
+/** Material 3 Expressive theme: dynamic color on Android 12+, expressive spring motion. */
 @Composable
 fun VeilGuardTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
@@ -32,5 +45,10 @@ fun VeilGuardTheme(content: @Composable () -> Unit) {
         dark -> DarkFallback
         else -> LightFallback
     }
-    MaterialTheme(colorScheme = scheme, content = content)
+    MaterialExpressiveTheme(
+        colorScheme = scheme,
+        motionScheme = MotionScheme.expressive(),
+        shapes = VeilShapes,
+        content = content
+    )
 }

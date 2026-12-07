@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,10 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.lunyx.veilguard.core.ConfigRepository
@@ -47,6 +45,9 @@ import dev.lunyx.veilguard.core.PinHasher
 import dev.lunyx.veilguard.core.RootShell
 import dev.lunyx.veilguard.ui.PatternPad
 import dev.lunyx.veilguard.ui.PinField
+import dev.lunyx.veilguard.ui.ShapeBadge
+import dev.lunyx.veilguard.ui.VeilButton
+import dev.lunyx.veilguard.ui.VeilTonalButton
 import dev.lunyx.veilguard.ui.VeilGuardTheme
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -332,32 +333,28 @@ private fun LockScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
-        Text("VeilGuard", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+        ShapeBadge(size = 80.dp) {
+            Icon(Icons.Filled.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(36.dp))
+        }
+        Text("VeilGuard", style = MaterialTheme.typography.headlineMediumEmphasized, modifier = Modifier.padding(top = 16.dp))
         Text(
             detail,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(vertical = 12.dp)
+            modifier = Modifier.padding(vertical = 12.dp).animateContentSize()
         )
         if (hasPattern) {
-            PatternPad(Modifier.fillMaxWidth(0.75f), enabled = enabled, resetKey = resetKey, onComplete = onPattern)
+            PatternPad(Modifier.fillMaxWidth(0.8f), enabled = enabled, resetKey = resetKey, onComplete = onPattern)
         }
         PinField(pin, { pin = it }, "PIN", modifier = Modifier.padding(top = 12.dp))
-        Button(enabled = enabled && pin.length >= 4, onClick = { onPin(pin) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Text("Unlock with PIN")
+        VeilButton(enabled = enabled && pin.length >= 4, onClick = { onPin(pin) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Text("Unlock")
         }
         if (biometricVisible) {
-            OutlinedButton(enabled = enabled, onClick = onBiometric, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Text("Use device biometrics")
+            VeilTonalButton(enabled = enabled, onClick = onBiometric, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text("Use biometrics")
             }
         }
-        Text(
-            "Authentication is verified locally on this device.",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.outline,
-            modifier = Modifier.padding(top = 16.dp)
-        )
     }
 }

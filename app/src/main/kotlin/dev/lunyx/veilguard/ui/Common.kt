@@ -5,63 +5,80 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.util.LruCache
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumFlexibleTopAppBar
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Scrolling settings-style screen with a back arrow and a snackbar host. */
+/** Scrolling screen with a collapsing flexible app bar, back arrow and optional snackbar host. */
 @Composable
 fun ScreenScaffold(
     title: String,
     onBack: (() -> Unit)?,
     snackbar: SnackbarHostState? = null,
-    content: @Composable (Modifier) -> Unit
+    content: @Composable ColumnScope.() -> Unit
 ) {
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = { Text(title, fontWeight = FontWeight.Bold) },
+            MediumFlexibleTopAppBar(
+                title = { Text(title) },
                 navigationIcon = {
                     if (onBack != null) {
                         IconButton(onClick = onBack) {
@@ -80,19 +97,19 @@ fun ScreenScaffold(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) { content(Modifier) }
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content
+        )
     }
 }
 
 @Composable
 fun SectionHeader(text: String) {
     Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelLarge,
+        text,
+        style = MaterialTheme.typography.titleSmallEmphasized,
         color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 4.dp)
+        modifier = Modifier.padding(start = 12.dp, top = 12.dp)
     )
 }
 
@@ -100,34 +117,180 @@ fun SectionHeader(text: String) {
 fun Hint(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 4.dp)
+        modifier = Modifier.padding(horizontal = 12.dp)
+    )
+}
+
+// ---------------------------------------------------------------- buttons
+
+private val ButtonHeight = ButtonDefaults.MediumContainerHeight
+
+@Composable
+fun VeilButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = ButtonHeight),
+        enabled = enabled,
+        shapes = ButtonDefaults.shapes(),
+        contentPadding = ButtonDefaults.contentPaddingFor(ButtonHeight),
+        content = content
     )
 }
 
 @Composable
-fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subtitle: String? = null) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        shape = MaterialTheme.shapes.extraLarge,
+fun VeilTonalButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = ButtonHeight),
+        enabled = enabled,
+        shapes = ButtonDefaults.shapes(),
+        contentPadding = ButtonDefaults.contentPaddingFor(ButtonHeight),
+        content = content
+    )
+}
+
+@Composable
+fun VeilOutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = ButtonHeight),
+        enabled = enabled,
+        shapes = ButtonDefaults.shapes(),
+        contentPadding = ButtonDefaults.contentPaddingFor(ButtonHeight),
+        content = content
+    )
+}
+
+@Composable
+fun VeilTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        shapes = ButtonDefaults.shapes(),
+        content = content
+    )
+}
+
+// ------------------------------------------------------- segmented lists
+
+private val SegmentOuter = 28.dp
+private val SegmentInner = 6.dp
+
+/** Large outer corners, small inner corners: items read as one connected group. */
+fun segmentShape(index: Int, count: Int): Shape = when {
+    count <= 1 -> RoundedCornerShape(SegmentOuter)
+    index == 0 -> RoundedCornerShape(SegmentOuter, SegmentOuter, SegmentInner, SegmentInner)
+    index == count - 1 -> RoundedCornerShape(SegmentInner, SegmentInner, SegmentOuter, SegmentOuter)
+    else -> RoundedCornerShape(SegmentInner)
+}
+
+class SegmentScope {
+    internal val items = mutableListOf<@Composable (Shape) -> Unit>()
+    fun item(content: @Composable (Shape) -> Unit) { items += content }
+}
+
+@Composable
+fun SegmentedGroup(modifier: Modifier = Modifier, build: SegmentScope.() -> Unit) {
+    val scope = SegmentScope().apply(build)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        scope.items.forEachIndexed { index, item -> item(segmentShape(index, scope.items.size)) }
+    }
+}
+
+@Composable
+fun SegmentCard(
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    val color = MaterialTheme.colorScheme.surfaceContainerHigh
+    if (onClick != null) {
+        Surface(onClick = onClick, shape = shape, color = color, modifier = modifier.fillMaxWidth(), content = content)
+    } else {
+        Surface(shape = shape, color = color, modifier = modifier.fillMaxWidth(), content = content)
+    }
+}
+
+@Composable
+fun SwitchRow(
+    title: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    subtitle: String? = null,
+    shape: Shape = MaterialTheme.shapes.large
+) {
+    Surface(
+        checked = checked,
+        onCheckedChange = onChange,
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            Modifier
-                .clickable { onChange(!checked) }
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.bodyLarge)
                 if (subtitle != null) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Switch(checked = checked, onCheckedChange = onChange)
+            VeilSwitch(checked, null)
         }
     }
+}
+
+@Composable
+fun VeilSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)?) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onChange,
+        thumbContent = if (checked) {
+            { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(SwitchDefaults.IconSize)) }
+        } else null
+    )
+}
+
+@Composable
+fun ActionRow(title: String, onClick: () -> Unit, shape: Shape = MaterialTheme.shapes.large, subtitle: String? = null) {
+    SegmentCard(shape = shape, onClick = onClick) {
+        Row(
+            Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge)
+                if (subtitle != null) {
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- misc
+
+/** Cookie-shaped badge, the expressive container for hero icons. */
+@Composable
+fun ShapeBadge(
+    modifier: Modifier = Modifier,
+    size: Dp = 56.dp,
+    container: Color = MaterialTheme.colorScheme.primary,
+    content: @Composable () -> Unit
+) {
+    val shape = remember { MaterialShapes.Cookie9Sided.toShape() }
+    Box(
+        modifier.size(size).clip(shape).background(container),
+        contentAlignment = Alignment.Center
+    ) { content() }
 }
 
 @Composable
@@ -167,13 +330,12 @@ object AppIcons {
 }
 
 @Composable
-fun AppIconImage(packageName: String, modifier: Modifier = Modifier.size(44.dp)) {
+fun AppIconImage(packageName: String, modifier: Modifier = Modifier.size(48.dp)) {
     val context = LocalContext.current
     val icon by produceState<ImageBitmap?>(null, packageName) {
         value = AppIcons.load(context, packageName)
     }
-    Box(modifier) {
+    Box(modifier.clip(MaterialTheme.shapes.medium)) {
         icon?.let { Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
     }
 }
-

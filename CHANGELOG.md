@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1
+
+- Fixed apps crashing right after launch with `Bundle missing key ...` (e.g. Duolingo): launch interception no longer reads or writes Intent extras in system_server, so app-defined Parcelables survive; the unlock resume token now travels as an Intent category.
+- Every screen rebuilt with real Material 3 Expressive: `MaterialExpressiveTheme` with expressive motion, flexible collapsing top bars, shape-morphing buttons and toggle buttons, cookie-shaped badges, `LoadingIndicator`, segmented list groups and emphasized typography.
+- Pattern pad nodes animate with the expressive spatial spring.
+- Removed explanatory in-app notes from the setup and settings screens.
+
 ## 0.4.0
 
 - Interface rewritten in Jetpack Compose with Material 3 Expressive (dynamic color, expressive motion, loading indicators).

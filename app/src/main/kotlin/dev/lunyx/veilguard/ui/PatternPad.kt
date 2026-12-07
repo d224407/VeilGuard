@@ -1,5 +1,6 @@
 package dev.lunyx.veilguard.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.aspectRatio
@@ -39,8 +40,10 @@ fun PatternPad(
         finger = null
     }
     val active = MaterialTheme.colorScheme.primary
-    val idle = MaterialTheme.colorScheme.outlineVariant
+    val idle = MaterialTheme.colorScheme.outline
     val inner = MaterialTheme.colorScheme.onPrimary
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val grow = (0..8).map { i -> animateFloatAsState(if (i in points) 1f else 0f, spec, label = "node$i") }
 
     Canvas(
         modifier
@@ -83,12 +86,13 @@ fun PatternPad(
                 if (index == 0) path.moveTo(c.x, c.y) else path.lineTo(c.x, c.y)
             }
             finger?.let { path.lineTo(it.x, it.y) }
-            drawPath(path, active, style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            drawPath(path, active, style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
         centers.forEachIndexed { index, c ->
-            val selected = index in points
-            drawCircle(if (selected) active else idle, radius = 10.dp.toPx(), center = c)
-            if (selected) drawCircle(inner, radius = 3.5.dp.toPx(), center = c)
+            val t = grow[index].value.coerceAtLeast(0f)
+            if (t > 0f) drawCircle(active.copy(alpha = 0.16f * t.coerceAtMost(1f)), radius = 30.dp.toPx() * t, center = c)
+            drawCircle(if (t > 0.5f) active else idle, radius = (7 + 6 * t).dp.toPx(), center = c)
+            if (t > 0f) drawCircle(inner, radius = (4f * t).dp.toPx(), center = c)
         }
     }
 }

@@ -6,9 +6,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,7 +23,9 @@ import androidx.compose.ui.unit.dp
 import dev.lunyx.veilguard.core.ConfigStore
 import dev.lunyx.veilguard.core.PatternHasher
 import dev.lunyx.veilguard.core.PinHasher
-import dev.lunyx.veilguard.ui.Hint
+import dev.lunyx.veilguard.ui.SectionHeader
+import dev.lunyx.veilguard.ui.VeilButton
+import dev.lunyx.veilguard.ui.VeilOutlinedButton
 import dev.lunyx.veilguard.ui.PatternPad
 import dev.lunyx.veilguard.ui.PinField
 import dev.lunyx.veilguard.ui.ScreenScaffold
@@ -63,11 +65,17 @@ private fun PatternSetupScreen(onClose: () -> Unit) {
     }
 
     ScreenScaffold("Pattern unlock", onBack = onClose) {
-        Hint("Verify your PIN, then draw the same pattern twice. At least four points are required. The pattern is stored as a salted PBKDF2 hash. The PIN remains available as recovery authentication.")
         PinField(pin, { pin = it; pinError = null }, "Current manager PIN", pinError)
-        Text(status, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+        Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                status,
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
+            )
+        }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("New pattern", style = MaterialTheme.typography.labelLarge)
+            SectionHeader("New pattern")
             PatternPad(Modifier.fillMaxWidth()) { pattern ->
                 if (pattern.size < 4) status = "Use at least four points"
                 else {
@@ -77,19 +85,19 @@ private fun PatternSetupScreen(onClose: () -> Unit) {
                     status = "Pattern recorded. Confirm it below."
                 }
             }
-            Text("Confirm pattern", style = MaterialTheme.typography.labelLarge)
+            SectionHeader("Confirm pattern")
             PatternPad(Modifier.fillMaxWidth(), resetKey = secondReset) { pattern ->
                 second = pattern
                 status = if (pattern == first) "Patterns match. Save to enable pattern unlock." else "Patterns do not match. Draw again."
             }
         }
-        Button(
+        VeilButton(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 val recorded = first
                 if (recorded == null || recorded.size < 4 || second != recorded) {
                     status = "Draw and confirm the same pattern first."
-                    return@Button
+                    return@VeilButton
                 }
                 scope.launch {
                     if (!pinValid()) return@launch
@@ -98,7 +106,7 @@ private fun PatternSetupScreen(onClose: () -> Unit) {
                 }
             }
         ) { Text("Save pattern") }
-        OutlinedButton(
+        VeilOutlinedButton(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 scope.launch {

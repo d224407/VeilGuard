@@ -38,7 +38,9 @@ object FrameworkHooks {
     private const val TAG = "[VeilGuard]"
     private const val MODULE_PACKAGE = "dev.lunyx.veilguard"
     private const val CONFIG_PATH = "/data/system/veilguard/config.json"
-    private const val EXTRA_RESUME_TOKEN = "dev.lunyx.veilguard.internal.RESUME"
+    // Resume token rides in an intent category: touching extras in system_server
+    // unparcels them and wipes app-defined Parcelables (Bundle missing key ...).
+    private const val RESUME_CATEGORY = "dev.lunyx.veilguard.category.RESUME."
     private const val UNLOCK_ACTION = "dev.lunyx.veilguard.action.UNLOCK"
     private const val UNLOCK_PERMISSION = "dev.lunyx.veilguard.permission.SEND_UNLOCK"
     private const val EXTRA_CHALLENGE = "dev.lunyx.veilguard.extra.CHALLENGE"
@@ -118,9 +120,14 @@ object FrameworkHooks {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 try {
                     val targetIntent = param.args.firstOrNull { it is Intent } as? Intent ?: return
-                    val packageName = resolvePackage(targetIntent, param.thisObject) ?: return
+                    val token = takeResumeToken(targetIntent)
+                    val packageName = resolvePackage(targetIntent, param.thisObject)
+                    if (packageName == null) {
+                        token?.let { resumeTokens.remove(it) }
+                        return
+                    }
                     val userId = param.args.filterIsInstance<Int>().lastOrNull()?.let(::resolveUserId) ?: 0
-                    interceptLaunch(param, param.thisObject, targetIntent, packageName, userId)
+                    interceptLaunch(param, param.thisObject, targetIntent, packageName, userId, token)
                 } catch (error: Throwable) {
                     log("ActivityTaskManager launch hook error: ${error.javaClass.simpleName}: ${error.message}")
                 }
@@ -148,19 +155,31 @@ object FrameworkHooks {
                     val targetIntent = runCatching {
                         XposedHelpers.getObjectField(request, "intent") as? Intent
                     }.getOrNull() ?: return
+                    val token = takeResumeToken(targetIntent)
                     val activityInfo = runCatching {
                         XposedHelpers.getObjectField(request, "activityInfo")
                     }.getOrNull()
                     val packageName = activityInfo?.let {
                         runCatching { XposedHelpers.getObjectField(it, "packageName") as? String }.getOrNull()
-                    } ?: resolvePackage(targetIntent, param.thisObject) ?: return
+                    } ?: resolvePackage(targetIntent, param.thisObject)
+                    if (packageName == null) {
+                        token?.let { resumeTokens.remove(it) }
+                        return
+                    }
                     val userId = runCatching { XposedHelpers.getIntField(request, "userId") }.getOrNull()
                         ?: 0
-                    interceptLaunch(param, param.thisObject, targetIntent, packageName, userId)
+                    interceptLaunch(param, param.thisObject, targetIntent, packageName, userId, token)
                 }.onFailure { log("ActivityStarter launch hook error: ${it.message}") }
             }
         })
         log("hooked ActivityStarter.executeRequest (launcher/Recents fallback)")
+    }
+
+    /** Strips and returns the resume token; never reads extras. */
+    private fun takeResumeToken(intent: Intent): String? {
+        val category = intent.categories?.firstOrNull { it.startsWith(RESUME_CATEGORY) } ?: return null
+        intent.removeCategory(category)
+        return category.substring(RESUME_CATEGORY.length)
     }
 
     /** Maps USER_CURRENT and friends to the foreground user id. */
@@ -176,15 +195,14 @@ object FrameworkHooks {
         service: Any,
         targetIntent: Intent,
         packageName: String,
-        userId: Int
+        userId: Int,
+        resumeToken: String? = null
     ) {
         if (packageName == MODULE_PACKAGE || packageName.startsWith("$MODULE_PACKAGE.")) return
         val key = "$userId|$packageName"
-        val resumeToken = targetIntent.getStringExtra(EXTRA_RESUME_TOKEN)
         if (!resumeToken.isNullOrBlank()) {
             val expectedKey = resumeTokens.remove(resumeToken)
             if (expectedKey == key) {
-                targetIntent.removeExtra(EXTRA_RESUME_TOKEN)
                 activeChallenges.remove(key)
                 val policy = loadConfig()
                 val duration = if (policy.relockOnScreenOff) 15L * 60L * 1000L else 24L * 60L * 60L * 1000L
@@ -996,7 +1014,7 @@ object FrameworkHooks {
 
                 val resumed = Intent(pending.originalIntent).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    putExtra(EXTRA_RESUME_TOKEN, nonce)
+                    addCategory(RESUME_CATEGORY + nonce)
                 }
                 resumeTokens[nonce] = pending.key
                 if (!startActivityAsUser(context ?: return, resumed, pending.userId)) {

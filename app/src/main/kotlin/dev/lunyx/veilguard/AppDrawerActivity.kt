@@ -1,16 +1,16 @@
 package dev.lunyx.veilguard
 
+import android.content.Context
 import android.os.Bundle
 import android.os.Process
 import android.widget.Toast
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,7 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.lunyx.veilguard.core.AppRule
 import dev.lunyx.veilguard.core.ConfigStore
@@ -31,6 +31,8 @@ import dev.lunyx.veilguard.core.RootShell
 import dev.lunyx.veilguard.ui.AppIconImage
 import dev.lunyx.veilguard.ui.Hint
 import dev.lunyx.veilguard.ui.ScreenScaffold
+import dev.lunyx.veilguard.ui.SegmentCard
+import dev.lunyx.veilguard.ui.SegmentedGroup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -90,27 +92,44 @@ private fun DrawerScreen(mode: String, onClose: () -> Unit) {
     }
 
     ScreenScaffold(if (mode == "frozen") "Frozen applications" else "Hidden applications", onBack = onClose) {
-        Hint("This private drawer lists applications for the current Android profile. Select an app to open it.")
         val list = rules
         when {
-            list == null -> CircularProgressIndicator(Modifier.padding(24.dp))
+            list == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
             list.isEmpty() -> Hint("No applications in this drawer.")
-            else -> list.forEach { rule ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                    shape = MaterialTheme.shapes.extraLarge,
-                    modifier = Modifier.fillMaxWidth().clickable { open(rule) }
-                ) {
-                    Row(
-                        Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        AppIconImage(rule.packageName)
-                        Text(rule.packageName, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+            else -> SegmentedGroup {
+                list.forEach { rule ->
+                    item { shape ->
+                        val label = remember(rule.packageName) { appLabel(context, rule.packageName) }
+                        SegmentCard(shape = shape, onClick = { open(rule) }) {
+                            Row(
+                                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                AppIconImage(rule.packageName)
+                                Column(Modifier.weight(1f)) {
+                                    Text(label, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (label != rule.packageName) {
+                                        Text(
+                                            rule.packageName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 }
+
+@Suppress("DEPRECATION")
+private fun appLabel(context: Context, packageName: String): String = runCatching {
+    val pm = context.packageManager
+    pm.getApplicationInfo(packageName, 0).loadLabel(pm).toString()
+}.getOrDefault(packageName)

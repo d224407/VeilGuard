@@ -6,7 +6,6 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,7 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.lunyx.veilguard.core.ConfigStore
 import dev.lunyx.veilguard.core.PinHasher
-import dev.lunyx.veilguard.ui.Hint
+import dev.lunyx.veilguard.ui.VeilButton
 import dev.lunyx.veilguard.ui.PinField
 import dev.lunyx.veilguard.ui.ScreenScaffold
 import dev.lunyx.veilguard.ui.setVeilContent
@@ -51,17 +50,16 @@ private fun PinSetupScreen(onClose: () -> Unit) {
     LaunchedEffect(Unit) { ConfigStore.reload() }
 
     ScreenScaffold("Authentication PIN", onBack = onClose) {
-        Hint("Choose a numeric PIN between 4 and 12 digits. A salted PBKDF2-HMAC-SHA256 hash is stored in the root-owned system configuration; the PIN itself is never written to disk.")
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (config.hasPin) PinField(old, { old = it; oldError = null }, "Current PIN", oldError)
-            PinField(first, { first = it; firstError = null }, "New PIN", firstError)
+            PinField(first, { first = it; firstError = null }, "New PIN (4-12 digits)", firstError)
             PinField(second, { second = it; secondError = null }, "Confirm new PIN", secondError)
-            Button(
+            VeilButton(
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
-                    if (first.length !in 4..12) { firstError = "Use 4–12 digits"; return@Button }
-                    if (first != second) { secondError = "PINs do not match"; return@Button }
+                    if (first.length !in 4..12) { firstError = "Use 4-12 digits"; return@VeilButton }
+                    if (first != second) { secondError = "PINs do not match"; return@VeilButton }
                     busy = true
                     scope.launch {
                         val current = ConfigStore.reload()
