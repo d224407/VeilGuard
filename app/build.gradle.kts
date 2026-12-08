@@ -1,12 +1,14 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
     namespace = "dev.lunyx.veilguard"
-    compileSdk = 36
+    // Compose 1.13 / Material 3 1.5 require API 37.1
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "dev.lunyx.veilguard"
@@ -66,11 +68,11 @@ kotlin {
 }
 
 dependencies {
-    // Material 3 1.5.x needs compileSdk 37 and AGP 9; 1.4.x is the newest line that builds on AGP 8.13 / compileSdk 36
-    implementation(platform("androidx.compose:compose-bom:2025.09.00"))
-    implementation("androidx.compose.material3:material3:1.4.0")
+    // BOM 2026.11.01 = Compose 1.13 + Material 3 1.5.0 (public Expressive APIs; 1.4.x keeps them internal)
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
-    implementation("androidx.graphics:graphics-shapes:1.0.1")
+    implementation("androidx.graphics:graphics-shapes:1.1.0")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.ui:ui")

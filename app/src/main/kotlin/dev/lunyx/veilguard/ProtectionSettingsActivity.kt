@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -179,8 +178,7 @@ private fun SettingsScreen(version: String, onClose: () -> Unit) {
                             listOf(0, 1, 3, 5, 10, 15, 30, 60).forEach { delay ->
                                 ToggleButton(
                                     checked = config.freezeDelayMinutes == delay,
-                                    onCheckedChange = { save { cfg -> cfg.copy(freezeDelayMinutes = delay) } },
-                                    shapes = ToggleButtonDefaults.shapes()
+                                    onCheckedChange = { save { cfg -> cfg.copy(freezeDelayMinutes = delay) } }
                                 ) { Text(if (delay == 0) "Now" else "${delay}m") }
                             }
                         }

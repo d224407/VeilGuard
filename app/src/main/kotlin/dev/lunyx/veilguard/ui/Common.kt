@@ -48,7 +48,6 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -286,7 +285,7 @@ fun ShapeBadge(
     container: Color = MaterialTheme.colorScheme.primary,
     content: @Composable () -> Unit
 ) {
-    val shape = remember { MaterialShapes.Cookie9Sided.toShape() }
+    val shape = MaterialShapes.Cookie9Sided.toShape()
     Box(
         modifier.size(size).clip(shape).background(container),
         contentAlignment = Alignment.Center
