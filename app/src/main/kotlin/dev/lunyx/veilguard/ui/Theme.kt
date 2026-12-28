@@ -26,13 +26,12 @@ private val DarkFallback = darkColorScheme(
     tertiary = Color(0xFFE5B6F7)
 )
 
-// Larger radii than baseline M3 for the expressive look
 private val VeilShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(36.dp)
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 /** Material 3 Expressive theme: dynamic color on Android 12+, expressive spring motion. */

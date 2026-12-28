@@ -1,14 +1,12 @@
 package dev.lunyx.veilguard
 
+import dev.lunyx.veilguard.ui.VeilTextButton
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import dev.lunyx.veilguard.core.ConfigStore
 import dev.lunyx.veilguard.core.PatternHasher
 import dev.lunyx.veilguard.core.PinHasher
-import dev.lunyx.veilguard.ui.SectionHeader
 import dev.lunyx.veilguard.ui.VeilButton
 import dev.lunyx.veilguard.ui.VeilOutlinedButton
 import dev.lunyx.veilguard.ui.PatternPad
@@ -47,7 +44,7 @@ private fun PatternSetupScreen(onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
-    var status by remember { mutableStateOf("Draw a new pattern") }
+    var status by remember { mutableStateOf("Draw pattern") }
     var first by remember { mutableStateOf<List<Int>?>(null) }
     var second by remember { mutableStateOf<List<Int>>(emptyList()) }
     var secondReset by remember { mutableIntStateOf(0) }
@@ -66,37 +63,36 @@ private fun PatternSetupScreen(onClose: () -> Unit) {
 
     ScreenScaffold("Pattern unlock", onBack = onClose) {
         PinField(pin, { pin = it; pinError = null }, "Current manager PIN", pinError)
-        Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                status,
-                style = MaterialTheme.typography.titleSmallEmphasized,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
-            )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SectionHeader("New pattern")
-            PatternPad(Modifier.fillMaxWidth()) { pattern ->
-                if (pattern.size < 4) status = "Use at least four points"
-                else {
+        Text(status, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 12.dp))
+        PatternPad(Modifier.fillMaxWidth(), resetKey = secondReset) { pattern ->
+            val recorded = first
+            when {
+                pattern.size < 4 -> status = "Use at least 4 points"
+                recorded == null -> {
                     first = pattern
-                    second = emptyList()
                     secondReset++
-                    status = "Pattern recorded. Confirm it below."
+                    status = "Draw again to confirm"
+                }
+                else -> {
+                    second = pattern
+                    status = if (pattern == recorded) "Patterns match" else "Patterns do not match"
                 }
             }
-            SectionHeader("Confirm pattern")
-            PatternPad(Modifier.fillMaxWidth(), resetKey = secondReset) { pattern ->
-                second = pattern
-                status = if (pattern == first) "Patterns match. Save to enable pattern unlock." else "Patterns do not match. Draw again."
-            }
+        }
+        if (first != null) {
+            VeilTextButton(onClick = {
+                first = null
+                second = emptyList()
+                secondReset++
+                status = "Draw pattern"
+            }) { Text("Redraw") }
         }
         VeilButton(
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 val recorded = first
                 if (recorded == null || recorded.size < 4 || second != recorded) {
-                    status = "Draw and confirm the same pattern first."
+                    status = "Draw and confirm a pattern"
                     return@VeilButton
                 }
                 scope.launch {

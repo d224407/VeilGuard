@@ -11,11 +11,9 @@ class MainActivity : GatedActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
         setGatedContent {
             MainScreen(
                 vm = viewModel,
-                versionName = version,
                 onOpenPin = { startActivity(Intent(this, PinSetupActivity::class.java)) },
                 onOpenSettings = { startActivity(Intent(this, ProtectionSettingsActivity::class.java)) },
                 onOpenDrawer = { mode ->

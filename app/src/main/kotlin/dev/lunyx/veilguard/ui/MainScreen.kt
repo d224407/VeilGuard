@@ -1,17 +1,10 @@
 package dev.lunyx.veilguard.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -25,15 +18,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -41,10 +31,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,9 +44,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.TopAppBar
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,10 +62,18 @@ import dev.lunyx.veilguard.core.AppRule
 import dev.lunyx.veilguard.core.ConfigStore
 import dev.lunyx.veilguard.core.GuardConfig
 
+private enum class AppFilter(val label: String) { ALL("All"), LOCKED("Locked"), HIDDEN("Hidden"), FROZEN("Frozen") }
+
+private fun GuardConfig.rulesFor(filter: AppFilter): Set<AppRule> = when (filter) {
+    AppFilter.ALL -> emptySet()
+    AppFilter.LOCKED -> lockRules
+    AppFilter.HIDDEN -> hiddenRules
+    AppFilter.FROZEN -> frozenRules
+}
+
 @Composable
 fun MainScreen(
     vm: MainViewModel,
-    versionName: String,
     onOpenPin: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDrawer: (String) -> Unit,
@@ -78,101 +82,67 @@ fun MainScreen(
     val ui by vm.state.collectAsStateWithLifecycle()
     val config by ConfigStore.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    var confirmRestore by remember { mutableStateOf(false) }
-    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+    var filter by rememberSaveable { mutableStateOf(AppFilter.ALL) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onResumed() }
 
-    val visible = remember(ui.apps, ui.query, ui.showSystem) {
+    // Rule filters include system apps so every managed app stays reachable
+    val visible = remember(ui.apps, ui.query, ui.showSystem, ui.userId, filter, config) {
         val q = ui.query.trim().lowercase()
+        val managed = config.rulesFor(filter).filter { it.userId == ui.userId }.map { it.packageName }.toSet()
         ui.apps.filter { entry ->
-            (ui.showSystem || !entry.isSystem) &&
-                (q.isEmpty() || entry.label.lowercase().contains(q) || entry.packageName.contains(q))
+            val inFilter = if (filter == AppFilter.ALL) ui.showSystem || !entry.isSystem else entry.packageName in managed
+            inFilter && (q.isEmpty() || entry.label.lowercase().contains(q) || entry.packageName.lowercase().contains(q))
         }
     }
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
+    fun setRule(packageName: String, type: RuleType, enabled: Boolean) {
+        if (type == RuleType.LOCK && enabled && !config.hasPin) onOpenPin()
+        else vm.setRule(packageName, type, enabled)
+    }
+
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeFlexibleTopAppBar(
+            TopAppBar(
                 title = { Text("VeilGuard") },
                 actions = {
-                    IconButton(onClick = vm::refreshAll) { Icon(Icons.Filled.Refresh, contentDescription = "Reload apps") }
                     IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
-                },
-                scrollBehavior = scrollBehavior
+                    MainMenu(vm, ui.showSystem, onOpenDrawer)
+                }
             )
         },
         snackbarHost = { SnackbarHost(snackbar) }
     ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            item(key = "status") { StatusCard(ui, config, onOpenPin) }
-            item(key = "actions") {
-                FlowRow(
-                    Modifier.padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    VeilTonalButton(onClick = vm::syncRules) { Text("Sync rules") }
-                    VeilOutlinedButton(onClick = { onOpenDrawer("hidden") }) { Text("Hidden apps") }
-                    VeilOutlinedButton(onClick = { onOpenDrawer("frozen") }) { Text("Frozen apps") }
-                    VeilTextButton(onClick = { confirmRestore = true }) { Text("Restore frozen") }
+            if (ui.rootOk == false) {
+                item(key = "root") { Banner("Root unavailable", "Retry", vm::refreshAll) }
+            } else if (ui.rootOk == true && !config.hasPin) {
+                item(key = "pin") { Banner("PIN not set", "Set PIN", onOpenPin) }
+            }
+            item(key = "search") { SearchBar(ui.query, vm::setQuery) }
+            item(key = "filters") {
+                LazyRow(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(AppFilter.entries, key = { it.name }) { option ->
+                        val count = config.rulesFor(option).count { it.userId == ui.userId }
+                        FilterChip(
+                            selected = filter == option,
+                            onClick = { filter = option },
+                            label = { Text(if (option == AppFilter.ALL) option.label else "${option.label} $count") }
+                        )
+                    }
                 }
             }
             if (ui.users.size > 1) {
                 item(key = "profiles") {
-                    LazyRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(ui.users, key = { it.id }) { user ->
-                            FilterChip(
-                                selected = user.id == ui.userId,
-                                onClick = { vm.selectUser(user.id) },
-                                label = { Text(user.toString()) }
-                            )
+                            FilterChip(selected = user.id == ui.userId, onClick = { vm.selectUser(user.id) }, label = { Text(user.toString()) })
                         }
-                    }
-                }
-            }
-            item(key = "search") {
-                Column(Modifier.padding(top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextField(
-                        value = ui.query,
-                        onValueChange = vm::setQuery,
-                        placeholder = { Text("Search by app or package") },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (ui.query.isNotEmpty()) {
-                                IconButton(onClick = { vm.setQuery("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear") }
-                            }
-                        },
-                        singleLine = true,
-                        shape = CircleShape,
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            disabledIndicatorColor = Color.Transparent,
-                            errorIndicatorColor = Color.Transparent
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FilterChip(
-                            selected = ui.showSystem,
-                            onClick = { vm.setShowSystem(!ui.showSystem) },
-                            label = { Text("Show system apps") },
-                            leadingIcon = if (ui.showSystem) ({ Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }) else null
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            "${visible.size} apps",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }
@@ -181,157 +151,172 @@ fun MainScreen(
                     Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 }
             } else if (visible.isEmpty()) {
-                item(key = "empty") { Hint("No applications found for this profile.") }
+                item(key = "empty") { Hint("No apps") }
             }
             itemsIndexed(visible, key = { _, entry -> entry.packageName }) { index, entry ->
                 val rule = remember(ui.userId, entry.packageName) { AppRule(ui.userId, entry.packageName) }
                 AppRow(
                     entry = entry,
-                    config = config,
-                    rule = rule,
+                    tags = ruleTags(config, rule),
+                    locked = rule in config.lockRules,
                     shape = segmentShape(index, visible.size),
-                    expanded = expanded == entry.packageName,
-                    onToggleExpand = { expanded = if (expanded == entry.packageName) null else entry.packageName },
-                    onRule = { type, enabled ->
-                        if (type == RuleType.LOCK && enabled && !config.hasPin) {
-                            onOpenPin()
-                        } else vm.setRule(entry.packageName, type, enabled)
-                    },
-                    onNotification = { onOpenNotification(ui.userId, entry.packageName, entry.label) }
+                    onClick = { selected = entry.packageName },
+                    onLock = { setRule(entry.packageName, RuleType.LOCK, it) }
                 )
             }
         }
     }
-    if (confirmRestore) {
-        AlertDialog(
-            onDismissRequest = { confirmRestore = false },
-            title = { Text("Restore frozen apps?") },
-            text = { Text("Every package VeilGuard disabled will be enabled again. Packages that were disabled before VeilGuard stay disabled.") },
-            confirmButton = { TextButton(onClick = { confirmRestore = false; vm.restoreAllFrozen() }) { Text("Restore") } },
-            dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text("Cancel") } }
+
+    ui.apps.firstOrNull { it.packageName == selected }?.let { entry ->
+        AppSheet(
+            entry = entry,
+            config = config,
+            rule = AppRule(ui.userId, entry.packageName),
+            onDismiss = { selected = null },
+            onRule = { type, enabled -> setRule(entry.packageName, type, enabled) },
+            onNotification = {
+                selected = null
+                onOpenNotification(ui.userId, entry.packageName, entry.label)
+            }
         )
     }
 }
 
 @Composable
-private fun StatusCard(ui: MainUiState, config: GuardConfig, onOpenPin: () -> Unit) {
-    val problem = ui.rootOk == false
-    val container = if (problem) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
-    val onContainer = if (problem) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
-    Surface(
-        color = container,
-        contentColor = onContainer,
-        shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (ui.rootOk == null) {
-                    LoadingIndicator(Modifier.size(64.dp))
-                } else {
-                    ShapeBadge(
-                        size = 64.dp,
-                        container = if (problem) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                    ) {
-                        Icon(
-                            if (problem) Icons.Filled.Warning else Icons.Filled.Lock,
-                            contentDescription = null,
-                            tint = if (problem) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        when {
-                            ui.rootOk == null -> "Checking root access…"
-                            problem -> "Root unavailable"
-                            !config.hasPin -> "PIN not set"
-                            else -> "Protection active"
-                        },
-                        style = MaterialTheme.typography.titleLargeEmphasized
-                    )
-                    Text(
-                        when {
-                            problem -> "Grant su access to publish and manage rules."
-                            !config.hasPin -> "Set a PIN to activate app locking."
-                            else -> "${config.lockRules.size} locked · ${config.hiddenRules.size} hidden · ${config.frozenRules.size} frozen · " +
-                                "${config.notificationPrivacyRules.size} masked"
-                        },
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-            VeilButton(onClick = onOpenPin) { Text(if (config.hasPin) "Change PIN" else "Set PIN") }
+private fun MainMenu(vm: MainViewModel, showSystem: Boolean, onOpenDrawer: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More") }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            fun pick(action: () -> Unit) { open = false; action() }
+            DropdownMenuItem(
+                text = { Text("System apps") },
+                onClick = { pick { vm.setShowSystem(!showSystem) } },
+                trailingIcon = if (showSystem) ({ Icon(Icons.Filled.Check, contentDescription = null) }) else null
+            )
+            DropdownMenuItem(text = { Text("Reload") }, onClick = { pick(vm::refreshAll) })
+            DropdownMenuItem(text = { Text("Sync rules") }, onClick = { pick(vm::syncRules) })
+            DropdownMenuItem(text = { Text("Hidden drawer") }, onClick = { pick { onOpenDrawer("hidden") } })
+            DropdownMenuItem(text = { Text("Frozen drawer") }, onClick = { pick { onOpenDrawer("frozen") } })
+            DropdownMenuItem(text = { Text("Unfreeze all") }, onClick = { pick(vm::restoreAllFrozen) })
         }
     }
+}
+
+@Composable
+private fun Banner(title: String, action: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+    ) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Text(action, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun SearchBar(query: String, onChange: (String) -> Unit) {
+    TextField(
+        value = query,
+        onValueChange = onChange,
+        placeholder = { Text("Search apps") },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onChange("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear") }
+            }
+        },
+        singleLine = true,
+        shape = CircleShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent
+        ),
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+private fun ruleTags(config: GuardConfig, rule: AppRule): List<String> = buildList {
+    if (rule in config.hiddenRules) add("Hidden")
+    if (rule in config.frozenRules) add("Frozen")
+    if (rule in config.screenOffFreezeRules) add("Auto freeze")
+    if (rule in config.notificationPrivacyRules) add("Masked")
+    if (rule in config.silentNotificationRules) add("Silent")
 }
 
 @Composable
 private fun AppRow(
     entry: AppEntry,
-    config: GuardConfig,
-    rule: AppRule,
+    tags: List<String>,
+    locked: Boolean,
     shape: Shape,
-    expanded: Boolean,
-    onToggleExpand: () -> Unit,
-    onRule: (RuleType, Boolean) -> Unit,
-    onNotification: () -> Unit
+    onClick: () -> Unit,
+    onLock: (Boolean) -> Unit
 ) {
-    val tags = buildList {
-        if (rule in config.hiddenRules) add("Hidden")
-        if (rule in config.frozenRules) add("Frozen")
-        if (rule in config.screenOffFreezeRules) add("Screen freeze")
-        if (rule in config.notificationPrivacyRules) add("Masked")
-        if (rule in config.silentNotificationRules) add("Silent")
-    }
-    val motion = MaterialTheme.motionScheme
-    SegmentCard(shape = shape, onClick = onToggleExpand) {
-        Column {
-            Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                AppIconImage(entry.packageName)
-                Column(Modifier.weight(1f)) {
-                    Text(entry.label, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        if (tags.isEmpty()) entry.packageName else tags.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (tags.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                VeilSwitch(rule in config.lockRules) { onRule(RuleType.LOCK, it) }
+    SegmentCard(shape = shape, onClick = onClick) {
+        Row(
+            Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            AppIconImage(entry.packageName, Modifier.size(40.dp))
+            Column(Modifier.weight(1f)) {
+                Text(entry.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (tags.isEmpty()) entry.packageName else tags.joinToString(" \u00b7 "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (tags.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
-                exit = shrinkVertically(motion.defaultSpatialSpec()) + fadeOut(motion.defaultEffectsSpec())
-            ) {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RuleChip("Hide", rule in config.hiddenRules) { onRule(RuleType.HIDE, it) }
-                        RuleChip("Freeze", rule in config.frozenRules) { onRule(RuleType.FREEZE, it) }
-                        RuleChip("Freeze when screen off", rule in config.screenOffFreezeRules) { onRule(RuleType.SCREEN_FREEZE, it) }
-                        RuleChip("Mask notifications", rule in config.notificationPrivacyRules) { onRule(RuleType.NOTIFICATION_PRIVACY, it) }
-                        RuleChip("Silent", rule in config.silentNotificationRules) { onRule(RuleType.SILENT_NOTIFICATION, it) }
-                    }
-                    VeilTextButton(onClick = onNotification) { Text("Notification disguise") }
-                }
+            IconToggleButton(checked = locked, onCheckedChange = onLock) {
+                Icon(
+                    Icons.Filled.Lock,
+                    contentDescription = "Lock ${entry.label}",
+                    tint = if (locked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                )
             }
         }
     }
 }
 
 @Composable
-private fun RuleChip(title: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    FilterChip(
-        selected = checked,
-        onClick = { onChange(!checked) },
-        label = { Text(title) },
-        leadingIcon = if (checked) ({ Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }) else null
-    )
+private fun AppSheet(
+    entry: AppEntry,
+    config: GuardConfig,
+    rule: AppRule,
+    onDismiss: () -> Unit,
+    onRule: (RuleType, Boolean) -> Unit,
+    onNotification: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            AppHeader(entry.packageName, entry.label)
+            SegmentedGroup {
+                fun toggle(title: String, type: RuleType, rules: Set<AppRule>) {
+                    item { SwitchRow(title, rule in rules, { onRule(type, it) }, shape = it) }
+                }
+                toggle("Lock", RuleType.LOCK, config.lockRules)
+                toggle("Hide", RuleType.HIDE, config.hiddenRules)
+                toggle("Freeze", RuleType.FREEZE, config.frozenRules)
+                toggle("Freeze on screen off", RuleType.SCREEN_FREEZE, config.screenOffFreezeRules)
+                toggle("Mask notifications", RuleType.NOTIFICATION_PRIVACY, config.notificationPrivacyRules)
+                toggle("Silent notifications", RuleType.SILENT_NOTIFICATION, config.silentNotificationRules)
+                item { ActionRow("Notification disguise", onNotification, shape = it) }
+            }
+        }
+    }
 }

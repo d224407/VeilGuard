@@ -1,5 +1,6 @@
 package dev.lunyx.veilguard
 
+import dev.lunyx.veilguard.ui.VeilTextButton
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
@@ -328,6 +329,8 @@ private fun LockScreen(
     onBiometric: () -> Unit
 ) {
     var pin by remember(resetKey) { mutableStateOf("") }
+    var usePin by remember { mutableStateOf(false) }
+    val showPattern = hasPattern && !usePin
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -344,12 +347,17 @@ private fun LockScreen(
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(vertical = 12.dp).animateContentSize()
         )
-        if (hasPattern) {
+        if (showPattern) {
             PatternPad(Modifier.fillMaxWidth(0.8f), enabled = enabled, resetKey = resetKey, onComplete = onPattern)
         }
-        PinField(pin, { pin = it }, "PIN", modifier = Modifier.padding(top = 12.dp))
-        VeilButton(enabled = enabled && pin.length >= 4, onClick = { onPin(pin) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Text("Unlock")
+        if (!showPattern) {
+            PinField(pin, { pin = it }, "PIN", modifier = Modifier.padding(top = 12.dp))
+            VeilButton(enabled = enabled && pin.length >= 4, onClick = { onPin(pin) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text("Unlock")
+            }
+        }
+        if (hasPattern) {
+            VeilTextButton(onClick = { usePin = !usePin }) { Text(if (usePin) "Use pattern" else "Use PIN") }
         }
         if (biometricVisible) {
             VeilTonalButton(enabled = enabled, onClick = onBiometric, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {

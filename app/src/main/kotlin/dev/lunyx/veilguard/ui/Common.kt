@@ -69,6 +69,7 @@ import kotlinx.coroutines.withContext
 fun ScreenScaffold(
     title: String,
     onBack: (() -> Unit)?,
+    actions: @Composable RowScope.() -> Unit = {},
     snackbar: SnackbarHostState? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
@@ -85,6 +86,7 @@ fun ScreenScaffold(
                         }
                     }
                 },
+                actions = actions,
                 scrollBehavior = scrollBehavior
             )
         },
@@ -124,7 +126,7 @@ fun Hint(text: String) {
 
 // ---------------------------------------------------------------- buttons
 
-private val ButtonHeight = ButtonDefaults.MediumContainerHeight
+private val ButtonHeight = 48.dp
 
 @Composable
 fun VeilButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
@@ -175,8 +177,8 @@ fun VeilTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: 
 
 // ------------------------------------------------------- segmented lists
 
-private val SegmentOuter = 28.dp
-private val SegmentInner = 6.dp
+private val SegmentOuter = 20.dp
+private val SegmentInner = 4.dp
 
 /** Large outer corners, small inner corners: items read as one connected group. */
 fun segmentShape(index: Int, count: Int): Shape = when {
@@ -336,5 +338,16 @@ fun AppIconImage(packageName: String, modifier: Modifier = Modifier.size(48.dp))
     }
     Box(modifier.clip(MaterialTheme.shapes.medium)) {
         icon?.let { Image(bitmap = it, contentDescription = null, modifier = Modifier.fillMaxSize()) }
+    }
+}
+
+@Composable
+fun AppHeader(packageName: String, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        AppIconImage(packageName)
+        Column {
+            Text(label, style = MaterialTheme.typography.titleLarge)
+            Text(packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }

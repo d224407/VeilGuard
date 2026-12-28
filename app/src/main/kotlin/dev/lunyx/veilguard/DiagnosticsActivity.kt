@@ -1,5 +1,9 @@
 package dev.lunyx.veilguard
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import android.os.Bundle
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import dev.lunyx.veilguard.core.ConfigStore
 import dev.lunyx.veilguard.core.RootShell
 import dev.lunyx.veilguard.ui.ScreenScaffold
-import dev.lunyx.veilguard.ui.VeilButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -65,8 +68,6 @@ private suspend fun collectDiagnostics(): String = withContext(Dispatchers.IO) {
                 "${it.first} · ${DateFormat.getDateTimeInstance().format(Date(it.second))}"
             } ?: "not captured on this ROM")
         )
-        appendLine("\nModule scope required: android + system")
-        appendLine("Restart after changing LSPosed scope or updating the module.")
     }
 }
 
@@ -78,7 +79,13 @@ private fun DiagnosticsScreen(onClose: () -> Unit) {
         output = null
         output = collectDiagnostics()
     }
-    ScreenScaffold("Diagnostics", onBack = onClose) {
+    ScreenScaffold(
+        "Diagnostics",
+        onBack = onClose,
+        actions = {
+            IconButton(onClick = { run++ }, enabled = output != null) { Icon(Icons.Filled.Refresh, contentDescription = "Run checks") }
+        }
+    ) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = MaterialTheme.shapes.extraLarge,
@@ -93,6 +100,5 @@ private fun DiagnosticsScreen(onClose: () -> Unit) {
                 }
             }
         }
-        VeilButton(onClick = { run++ }, enabled = output != null, modifier = Modifier.fillMaxWidth()) { Text("Run checks") }
     }
 }

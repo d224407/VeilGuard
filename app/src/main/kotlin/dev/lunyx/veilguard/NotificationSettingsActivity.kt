@@ -1,5 +1,6 @@
 package dev.lunyx.veilguard
 
+import dev.lunyx.veilguard.ui.AppHeader
 import android.os.Bundle
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
@@ -23,7 +24,6 @@ import androidx.compose.ui.platform.LocalContext
 import dev.lunyx.veilguard.core.AppRule
 import dev.lunyx.veilguard.core.ConfigStore
 import dev.lunyx.veilguard.core.NotificationProfile
-import dev.lunyx.veilguard.ui.Hint
 import dev.lunyx.veilguard.ui.ScreenScaffold
 import dev.lunyx.veilguard.ui.SegmentedGroup
 import dev.lunyx.veilguard.ui.SwitchRow
@@ -95,17 +95,17 @@ private fun NotificationScreen(rule: AppRule, label: String, onClose: () -> Unit
     }
 
     ScreenScaffold("Notification disguise", onBack = onClose) {
-        Hint("$label · ${rule.packageName} · profile ${rule.userId}")
+        AppHeader(rule.packageName, label.ifBlank { rule.packageName })
         if (!loaded) Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
-        OutlinedTextField(displayName, { displayName = it.take(80) }, label = { Text("Replacement app name") }, singleLine = true, enabled = loaded, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(title, { title = it.take(120) }, label = { Text("Replacement title") }, singleLine = true, enabled = loaded, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(body, { body = it.take(240) }, label = { Text("Replacement body") }, minLines = 3, enabled = loaded, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(displayName, { displayName = it.take(80) }, label = { Text("App name") }, singleLine = true, enabled = loaded, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(title, { title = it.take(120) }, label = { Text("Title") }, singleLine = true, enabled = loaded, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(body, { body = it.take(240) }, label = { Text("Body") }, minLines = 3, enabled = loaded, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
         SegmentedGroup {
-            item { SwitchRow("VeilGuard shield as notification icon", useIcon, { useIcon = it }, shape = it) }
-            item { SwitchRow("Remove action buttons", blockActions, { blockActions = it }, shape = it) }
-            item { SwitchRow("Hide content on lock screen", hideLock, { hideLock = it }, shape = it) }
-            item { SwitchRow("Reduce heads-up presentation", headsUp, { headsUp = it }, shape = it) }
-            item { SwitchRow("Silence sound and vibration", mute, { mute = it }, shape = it) }
+            item { SwitchRow("Shield icon", useIcon, { useIcon = it }, shape = it) }
+            item { SwitchRow("Remove actions", blockActions, { blockActions = it }, shape = it) }
+            item { SwitchRow("Hide on lock screen", hideLock, { hideLock = it }, shape = it) }
+            item { SwitchRow("No heads-up", headsUp, { headsUp = it }, shape = it) }
+            item { SwitchRow("Silent", mute, { mute = it }, shape = it) }
         }
         VeilButton(
             enabled = loaded && !busy,
@@ -128,7 +128,7 @@ private fun NotificationScreen(rule: AppRule, label: String, onClose: () -> Unit
                     )
                 }
             }
-        ) { Text("Save profile") }
+        ) { Text("Save") }
         VeilOutlinedButton(
             enabled = loaded && !busy,
             modifier = Modifier.fillMaxWidth(),
@@ -141,6 +141,6 @@ private fun NotificationScreen(rule: AppRule, label: String, onClose: () -> Unit
                     )
                 }
             }
-        ) { Text("Remove profile") }
+        ) { Text("Remove") }
     }
 }

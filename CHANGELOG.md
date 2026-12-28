@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- UI: redesigned main screen (filters for locked, hidden and frozen apps, per-app bottom sheet, overflow menu), tidier settings, pattern setup and lock screen.
 - Build: fixed the release build failing with "Unresolved reference 'LoadingIndicator'" and "it is internal in 'Typography'". Material 3 1.4.0 keeps the Expressive APIs internal, so the project moves to Compose BOM 2026.11.01 (Material 3 1.5.0), AGP 9.5.3 (built-in Kotlin), Gradle 9.6.0, Kotlin 2.3.21 and compileSdk 37.1.
 - CI: the release workflow now uploads the signed APK as a workflow artifact.
 
